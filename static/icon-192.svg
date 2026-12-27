@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192" role="img" aria-label="月帷法官">
+  <defs>
+    <radialGradient id="bg-glow" cx="50%" cy="38%" r="62%">
+      <stop offset="0%" stop-color="#1E293B"/>
+      <stop offset="100%" stop-color="#0F172A"/>
+    </radialGradient>
+    <linearGradient id="moon-gold" x1="20%" y1="10%" x2="85%" y2="90%">
+      <stop offset="0%" stop-color="#FBBF24"/>
+      <stop offset="55%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#D97706"/>
+    </linearGradient>
+    <clipPath id="safe-circle">
+      <circle cx="96" cy="96" r="96"/>
+    </clipPath>
+  </defs>
+  <rect width="192" height="192" rx="40" fill="url(#bg-glow)"/>
+  <circle cx="96" cy="96" r="78" fill="none" stroke="rgba(245,158,11,0.22)" stroke-width="2"/>
+  <circle cx="96" cy="96" r="68" fill="none" stroke="rgba(245,158,11,0.12)" stroke-width="1" stroke-dasharray="4 5"/>
+  <!-- Gold crescent moon (maskable safe zone) -->
+  <path d="M124 52a46 46 0 1 0 12 72 36 36 0 1 1-12-72Z" fill="url(#moon-gold)"/>
+  <!-- Stylized howling wolf silhouette inside moon embrace -->
+  <path d="M88 134l4-24-8-8 3-13-7-8 9-1 7-11 6 10 8-1-2 10 7 9-5 11 4 26Z" fill="#0F172A" opacity="0.22"/>
+  <path d="M84 128c2-11 4-20 8-28l-5-7 3-12 6 6 9-6-1 11 7 7-5 7c3 7 4 14 4 22l-13-6-13 6Z" fill="#F8FAFC"/>
+  <path d="M90 100l5 3M104 99l-4 3" stroke="#0F172A" stroke-width="2.4" stroke-linecap="round"/>
+  <circle cx="97" cy="111" r="2.2" fill="#0F172A"/>
+  <!-- Subtle emerald base accent bar -->
+  <rect x="74" y="148" width="44" height="4" rx="2" fill="#15803D"/>
+</svg>

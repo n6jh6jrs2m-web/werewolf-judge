@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0F172A">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="月帷法官">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="/static/icon-192.svg">
+  <link rel="apple-touch-icon" href="/static/icon-192.svg">
+  <title>月帷法官 · 线下狼人杀智能法官</title>
+  <link rel="stylesheet" href="/static/css/tokens.css">
+  <link rel="stylesheet" href="/static/css/base.css">
+  <link rel="stylesheet" href="/static/css/components.css">
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <main class="app-main" style="justify-content:center;align-items:center;min-height:100dvh;">
+      <div class="empty-state">
+        <p class="text-secondary">正在连接本地法官服务…</p>
+      </div>
+    </main>
+  </div>
+  <div id="toast-root" class="toast-stack" aria-live="polite" aria-atomic="true"></div>
+  <script type="module" src="/static/js/app.js"></script>
+</body>
+</html>

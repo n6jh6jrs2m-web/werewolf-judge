@@ -1,0 +1,208 @@
+/* Tabletop Dark Mystery — Design Tokens & OLED Night Shield
+ * 100% offline, zero external fonts or dependencies.
+ */
+
+:root {
+  /* Core palette */
+  --color-bg: #0F172A;
+  --color-bg-elevated: #131D33;
+  --color-card: #192134;
+  --color-card-hover: #1F2A42;
+  --color-muted: #0F1F2B;
+  --color-surface-glass: rgba(25, 33, 52, 0.86);
+  --color-backdrop: rgba(4, 7, 16, 0.76);
+  --color-border: rgba(255, 255, 255, 0.09);
+  --color-border-strong: rgba(255, 255, 255, 0.18);
+
+  /* Brand & semantic */
+  --color-primary: #15803D;
+  --color-primary-hover: #16A34A;
+  --color-secondary: #166534;
+  --color-primary-soft: rgba(21, 128, 61, 0.18);
+  --color-primary-text: #4ADE80;
+
+  --color-accent: #D97706;
+  --color-accent-bright: #F59E0B;
+  --color-accent-soft: rgba(245, 158, 11, 0.16);
+  --color-accent-text: #FBBF24;
+
+  --color-danger: #DC2626;
+  --color-danger-hover: #EF4444;
+  --color-danger-soft: rgba(220, 38, 38, 0.18);
+  --color-danger-text: #F87171;
+
+  --color-info: #0284C7;
+  --color-info-soft: rgba(2, 132, 199, 0.18);
+  --color-info-text: #7DD3FC;
+
+  --color-purple: #7C3AED;
+  --color-purple-soft: rgba(124, 58, 237, 0.18);
+  --color-purple-text: #C4B5FD;
+
+  /* Text (all >= 4.5:1 against --color-bg & --color-card) */
+  --color-text: #F8FAFC;
+  --color-text-secondary: #CBD5E1;
+  --color-text-muted: #94A3B8;
+  --color-text-on-primary: #F8FAFC;
+  --color-text-on-accent: #0B1120;
+  --color-text-on-danger: #F8FAFC;
+
+  /* Role team accents */
+  --role-wolf: #EF4444;
+  --role-god: #F59E0B;
+  --role-villager: #38BDF8;
+  --role-witch: #A78BFA;
+  --role-guard: #34D399;
+  --role-seer: #FBBF24;
+  --role-hunter: #FB923C;
+  --role-idiot: #60A5FA;
+
+  /* Focus */
+  --focus-ring: 0 0 0 2px #0F172A, 0 0 0 4px #F59E0B;
+
+  /* Ambient radial felt wash */
+  --bg-atmosphere:
+    radial-gradient(ellipse 80% 55% at 50% 0%, rgba(21, 128, 61, 0.12), transparent 65%),
+    radial-gradient(ellipse 65% 45% at 50% 100%, rgba(217, 119, 6, 0.08), transparent 62%),
+    linear-gradient(180deg, #0B1222 0%, #0F172A 45%, #0D1526 100%);
+
+  /* Typography — offline Chinese stack */
+  --font-sans: "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", "WenQuanYi Micro Hei", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Menlo", "Monaco", "Cascadia Mono", "Consolas", monospace;
+
+  --text-xs: 0.75rem;      /* 12px */
+  --text-sm: 0.875rem;     /* 14px */
+  --text-base: 1rem;       /* 16px */
+  --text-lg: 1.125rem;     /* 18px */
+  --text-xl: 1.25rem;      /* 20px */
+  --text-2xl: 1.5rem;      /* 24px */
+  --text-3xl: 1.875rem;    /* 30px */
+  --text-4xl: 2.25rem;     /* 36px */
+
+  /* Spacing scale */
+  --space-1: 0.25rem;   /* 4px */
+  --space-2: 0.5rem;    /* 8px */
+  --space-3: 0.75rem;   /* 12px */
+  --space-4: 1rem;      /* 16px */
+  --space-5: 1.25rem;   /* 20px */
+  --space-6: 1.5rem;    /* 24px */
+  --space-8: 2rem;      /* 32px */
+  --space-10: 2.5rem;   /* 40px */
+
+  /* Touch & layout metrics */
+  --touch-min: 44px;
+  --touch-gap: 8px;
+  --topbar-height: 58px;
+  --container-max: 1400px;
+  --mobile-max: 560px;
+
+  /* Radii */
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-xl: 26px;
+  --radius-pill: 999px;
+
+  /* Shadows & glows */
+  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.32);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.42);
+  --shadow-lg: 0 18px 48px rgba(0, 0, 0, 0.56);
+  --glow-primary: 0 0 20px rgba(21, 128, 61, 0.35);
+  --glow-accent: 0 0 22px rgba(245, 158, 11, 0.32);
+  --glow-danger: 0 0 22px rgba(220, 38, 38, 0.36);
+
+  /* Transitions */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --dur-fast: 140ms;
+  --dur-normal: 240ms;
+  --dur-slow: 420ms;
+
+  /* Z-index layers */
+  --z-base: 1;
+  --z-sticky: 20;
+  --z-topbar: 40;
+  --z-banner: 50;
+  --z-drawer: 80;
+  --z-modal: 100;
+  --z-toast: 120;
+
+  /* Safe area helpers */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+}
+
+/* =========================================================================
+ * CRITICAL REAL-WORLD OFFLINE FEATURE: OLED Night Shield
+ * Activates on body.night-shield during night phases so phone screens never
+ * illuminate a player's face or leak light across the table in a dim room.
+ * ========================================================================= */
+body.night-shield {
+  --color-bg: #040507;
+  --color-bg-elevated: #07080B;
+  --color-card: #0A0C10;
+  --color-card-hover: #0F1218;
+  --color-muted: #06070A;
+  --color-surface-glass: rgba(10, 12, 16, 0.94);
+  --color-backdrop: rgba(0, 0, 0, 0.9);
+  --color-border: #14171F;
+  --color-border-strong: #232836;
+
+  /* Low-glare subdued accents — zero harsh bright whites or glowing halos */
+  --color-primary: #13552B;
+  --color-primary-hover: #176A36;
+  --color-secondary: #0E3F20;
+  --color-primary-soft: rgba(19, 85, 43, 0.22);
+  --color-primary-text: #4D9E6A;
+
+  --color-accent: #9A5A0A;
+  --color-accent-bright: #B86F14;
+  --color-accent-soft: rgba(154, 90, 10, 0.16);
+  --color-accent-text: #C98932;
+
+  --color-danger: #8E1F1F;
+  --color-danger-hover: #A82828;
+  --color-danger-soft: rgba(142, 31, 31, 0.2);
+  --color-danger-text: #C95B5B;
+
+  --color-info: #0E547A;
+  --color-info-soft: rgba(14, 84, 122, 0.2);
+  --color-info-text: #6298B8;
+
+  --color-purple: #52308F;
+  --color-purple-soft: rgba(82, 48, 143, 0.2);
+  --color-purple-text: #947CC2;
+
+  /* Dimmed low-glare typography (still legible & >= 4.5:1 on #040507) */
+  --color-text: #AEB6C2;
+  --color-text-secondary: #8E97A6;
+  --color-text-muted: #768091;
+  --color-text-on-primary: #C2CAD6;
+  --color-text-on-accent: #050608;
+  --color-text-on-danger: #D0C5C5;
+
+  --role-wolf: #B04A4A;
+  --role-god: #B87B28;
+  --role-villager: #5B89A8;
+  --role-witch: #876DB5;
+  --role-guard: #469470;
+  --role-seer: #C28C32;
+  --role-hunter: #B57042;
+  --role-idiot: #5D82B0;
+
+  --focus-ring: 0 0 0 2px #040507, 0 0 0 3px #9A5A0A;
+  --bg-atmosphere: #040507;
+
+  --shadow-sm: none;
+  --shadow-md: 0 2px 10px rgba(0, 0, 0, 0.85);
+  --shadow-lg: 0 6px 20px rgba(0, 0, 0, 0.92);
+  --glow-primary: none;
+  --glow-accent: none;
+  --glow-danger: none;
+
+  background-color: #040507;
+  color-scheme: dark;
+}

@@ -1,0 +1,12 @@
+.git
+.gitignore
+__pycache__
+**/__pycache__
+*.py[cod]
+*.pyo
+.pytest_cache
+tests/
+docs/
+start.command
+.DS_Store
+**/.DS_Store

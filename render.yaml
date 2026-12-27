@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: werewolf-judge
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHONUNBUFFERED
+        value: "1"
+      - key: ROOM_TTL_SECONDS
+        value: "14400"
