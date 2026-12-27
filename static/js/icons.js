@@ -303,3 +303,20 @@ export const ROLE_META = {
 };
 
 export const ICON_NAMES = Object.freeze(Object.keys(ICON_PATHS));
+
+export const HERO_BG_URL = '/static/img/hero-bg.jpg';
+
+const VALID_CARD_ART = new Set(Object.keys(ROLE_META));
+
+/**
+ * Resolve illustrated Tarot artwork path for a role ID, or the sealed card back.
+ * @param {string|null|undefined} roleId
+ * @returns {string}
+ */
+export function cardArtUrl(roleId) {
+  const key = String(roleId || '').trim();
+  if (VALID_CARD_ART.has(key)) {
+    return `/static/img/cards/${key}.jpg`;
+  }
+  return '/static/img/cards/back.jpg';
+}

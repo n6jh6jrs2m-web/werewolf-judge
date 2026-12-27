@@ -4,7 +4,7 @@
  * ZERO emojis, strictly escaped user text, 44px+ touch targets.
  */
 
-import { icon, ROLE_META } from './icons.js';
+import { icon, ROLE_META, HERO_BG_URL, cardArtUrl } from './icons.js';
 import { renderQrSvg } from './qr.js';
 
 const FALLBACK_PRESETS = [
@@ -140,18 +140,21 @@ export function renderLanding(container, ctx) {
     </header>
 
     <main class="app-main stack-lg">
-      <section class="card card-accent-gold stack" style="text-align:center;padding:var(--space-5) var(--space-4);">
-        <div class="row-center" style="color:var(--color-accent-bright);">
-          ${icon('moon', 'icon-xl')}
-        </div>
-        <div class="stack-sm">
-          <h1>线下狼人杀智能法官</h1>
-          <p style="font-size:var(--text-sm);">手机扫码各自看底牌与夜行，桌中大屏全自动语音主持与公放。</p>
-        </div>
-        <div class="row-center row-wrap">
-          <span class="badge badge-gold">${icon('shield', 'icon-xs')} 暗夜防眩光</span>
-          <span class="badge badge-primary">${icon('volume', 'icon-xs')} 离线中文语音</span>
-          <span class="badge badge-info">${icon('qr', 'icon-xs')} 扫码即开局</span>
+      <section class="hero-stage">
+        <img class="hero-stage-bg" src="${HERO_BG_URL}" alt="" aria-hidden="true" loading="eager">
+        <span class="hero-eyebrow">MOONVEIL TABLETOP</span>
+        <h1 class="hero-title">月帷法官</h1>
+        <p class="hero-subtitle">暗夜天鹅绒与黄铜塔罗的线下狼人杀智能法官</p>
+        <div class="hero-fan" aria-hidden="true">
+          <div class="hero-fan-card hero-fan-card--left">
+            <img src="${cardArtUrl('witch')}" alt="">
+          </div>
+          <div class="hero-fan-card hero-fan-card--center">
+            <img src="${cardArtUrl('werewolf')}" alt="">
+          </div>
+          <div class="hero-fan-card hero-fan-card--right">
+            <img src="${cardArtUrl('seer')}" alt="">
+          </div>
         </div>
       </section>
 
@@ -736,8 +739,8 @@ export function renderLobby(container, ctx) {
         <div class="seat-grid">${seatTilesHtml}</div>
       </section>
 
-      <!-- Opt-in Local Voice Host (Phone-Only Mode) -->
-      <section class="card card-compact stack-sm">
+      <!-- Voice Studio (Phone-Only Host Voice + Persona Selector) -->
+      <section class="card card-compact voice-studio">
         <label class="setting-row" style="padding:0;border:0;cursor:pointer;">
           <div class="setting-label">
             <strong>在本机开启法官语音公放</strong>
@@ -748,14 +751,45 @@ export function renderLobby(container, ctx) {
             <span class="switch-track"></span>
           </span>
         </label>
-        <div class="row-between row-wrap" style="gap:var(--space-2);">
-          <button type="button" class="btn btn-outline btn-sm" id="btn-test-voice">
-            ${icon('volume', 'icon-sm')} <span>测试播报</span>
+
+        ${Array.isArray(ctx.ttsPersonas) && ctx.ttsPersonas.length > 0 ? `
+          <div class="divider" style="margin:2px 0;"></div>
+          <div class="row-between">
+            <strong style="font-size:var(--text-xs);color:var(--color-accent-light);">法官音色工作室</strong>
+            <span class="badge badge-gold">${icon('sparkles', 'icon-xs')} 神经语音</span>
+          </div>
+          <div class="voice-persona-grid">
+            ${ctx.ttsPersonas.map((p) => {
+              const active = ctx.selectedVoice === p.id;
+              return `
+                <button type="button" class="voice-persona-btn ${active ? 'is-active' : ''}" data-voice-persona="${esc(p.id)}" aria-pressed="${active}">
+                  <span class="voice-persona-name">${esc(p.label || p.id)}</span>
+                  <span class="voice-persona-style">${esc(p.style || '')}</span>
+                </button>`;
+            }).join('')}
+          </div>
+        ` : ''}
+
+        ${isHost ? `
+          <div class="stack-sm" style="padding-top:4px;">
+            <small class="text-muted">夜间掩护环境音</small>
+            <div class="segmented">
+              ${[['rain', '雨声'], ['fireplace', '壁炉'], ['wind', '夜风'], ['off', '关闭']].map(([k, lbl]) => {
+                const act = (rules.ambient_noise || 'rain') === k;
+                return `<button type="button" class="${act ? 'is-active' : ''}" data-lobby-ambient="${k}" aria-pressed="${act}">${lbl}</button>`;
+              }).join('')}
+            </div>
+          </div>
+        ` : ''}
+
+        <div class="row-between row-wrap" style="gap:var(--space-2);padding-top:4px;">
+          <button type="button" class="btn btn-gold btn-sm" id="btn-test-voice">
+            ${icon('volume', 'icon-sm')} <span>试听法官语音</span>
           </button>
           ${ctx.wakeLockActive ? `
-            <span class="badge badge-primary">${icon('sun', 'icon-xs')} 屏幕常亮已激活</span>
+            <span class="wakelock-pill">${icon('sun', 'icon-xs')} 屏幕常亮已激活</span>
           ` : `
-            <small class="text-muted">开启公放后将自动请求屏幕常亮</small>
+            <small class="text-muted">开启公放后自动防熄屏</small>
           `}
         </div>
       </section>
@@ -845,8 +879,30 @@ export function renderLobby(container, ctx) {
   container.querySelector('#btn-test-voice')?.addEventListener('click', () => {
     if (typeof ctx.testVoice === 'function') {
       ctx.testVoice();
-      ctx.notify('正在测试法官语音播报…', 'gold');
+      ctx.notify('正在试听法官语音…', 'gold');
     }
+  });
+
+  container.querySelectorAll('[data-voice-persona]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const vid = btn.dataset.voicePersona;
+      if (typeof ctx.setSelectedVoice === 'function') {
+        ctx.setSelectedVoice(vid);
+      }
+      if (typeof ctx.testVoice === 'function') {
+        ctx.testVoice();
+      }
+    });
+  });
+
+  container.querySelectorAll('[data-lobby-ambient]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const amb = btn.dataset.lobbyAmbient;
+      ctx.send('update_config', { rules: { ambient_noise: amb } });
+      if (ctx.voiceHostEnabled) {
+        ctx.audio.setAmbient(amb);
+      }
+    });
   });
 
   container.querySelectorAll('[data-install-pwa]').forEach((btn) => {

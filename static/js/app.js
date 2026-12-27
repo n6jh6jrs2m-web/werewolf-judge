@@ -424,6 +424,15 @@ function buildCtx() {
     isIosInstallHint: appState.isIosInstallHint,
     wakeLockActive: Boolean(appState.audioState ? appState.audioState.wakeLockActive : audio.wakeLockActive),
     testVoice: () => audio.testVoice(),
+    // Studio-grade Neural Judge Voice personas
+    ttsPersonas: (appState.audioState && Array.isArray(appState.audioState.personas) && appState.audioState.personas.length > 0)
+      ? appState.audioState.personas
+      : ((appState.serverInfo && appState.serverInfo.tts && Array.isArray(appState.serverInfo.tts.personas)) ? appState.serverInfo.tts.personas : []),
+    selectedVoice: (appState.audioState && appState.audioState.voice) || 'yunjian',
+    setSelectedVoice: (id) => {
+      audio.setVoice(id);
+      scheduleRender();
+    },
   };
 }
 
@@ -486,9 +495,9 @@ async function boot() {
   render();
   try {
     appState.serverInfo = await client.fetchInfo();
-    // Auto-select server TTS on display when macOS say is available (user can toggle anytime)
-    if (appState.mode === 'display' && appState.serverInfo.tts && appState.serverInfo.tts.available) {
-      audio.setServerTts(true);
+    // Auto-enable Neural Server TTS when available (edge_tts on Render or macos_say locally)
+    if (appState.serverInfo && appState.serverInfo.tts) {
+      audio.configureServerTts(appState.serverInfo.tts);
       appState.audioState = audio.getState();
     }
     scheduleRender();

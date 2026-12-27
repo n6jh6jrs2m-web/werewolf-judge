@@ -11,12 +11,17 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
 
 import run as launcher
+from backend import tts as tts_mod
 from backend.server import APP_VERSION, WerewolfServer
+from backend.tts import VOICE_PERSONAS, JudgeTTS, TTSError
+from backend.voice_script import PREWARM_PHRASES
 from tests.test_ws_e2e import TestWSClient, http_request
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -77,6 +82,7 @@ class TestRunCliAndCloudConfig(unittest.TestCase):
         # Dockerfile
         dockerfile = (PROJECT_ROOT / "Dockerfile").read_text(encoding="utf-8")
         self.assertIn("FROM python:", dockerfile)
+        self.assertIn("edge-tts", dockerfile)
         self.assertIn("USER appuser", dockerfile)
         self.assertIn("COPY backend/", dockerfile)
         self.assertIn("COPY static/", dockerfile)
@@ -133,8 +139,11 @@ class TestRunCliAndCloudConfig(unittest.TestCase):
         self.assertIn('name="apple-mobile-web-app-title"', index_html)
         self.assertIn("/static/icon-192.svg", index_html)
 
-        # sw.js never caches /api/, /ws, /healthz, and all APP_SHELL assets exist
+        # sw.js never caches /api/, /ws, /healthz, bumps to v3, and all APP_SHELL assets exist
         sw_js = (STATIC_DIR / "sw.js").read_text(encoding="utf-8")
+        self.assertIn("moonveil-judge-v3", sw_js)
+        self.assertIn("/static/img/hero-bg.jpg", sw_js)
+        self.assertIn("/static/img/cards/back.jpg", sw_js)
         for bypass in ("/api/", "/ws", "/healthz", "/sw.js"):
             self.assertIn(bypass, sw_js)
         shell_block = sw_js.split("const APP_SHELL = [")[1].split("];")[0]
@@ -144,6 +153,59 @@ class TestRunCliAndCloudConfig(unittest.TestCase):
             self.assertTrue(path_str.startswith("/static/"), f"Unexpected APP_SHELL entry: {path_str}")
             target = STATIC_DIR / path_str[len("/static/"):]
             self.assertTrue(target.is_file(), f"Missing APP_SHELL static asset: {target}")
+
+        # Verify all 11 Tarot artworks exist on disk and have valid JPEG SOI headers
+        art_files = [
+            "img/hero-bg.jpg",
+            "img/cards/back.jpg",
+            "img/cards/werewolf.jpg",
+            "img/cards/wolf_king.jpg",
+            "img/cards/white_wolf_king.jpg",
+            "img/cards/seer.jpg",
+            "img/cards/witch.jpg",
+            "img/cards/hunter.jpg",
+            "img/cards/guard.jpg",
+            "img/cards/idiot.jpg",
+            "img/cards/villager.jpg",
+        ]
+        for rel_art in art_files:
+            fp = STATIC_DIR / rel_art
+            self.assertTrue(fp.is_file(), f"Missing artwork file: {fp}")
+            raw = fp.read_bytes()
+            self.assertTrue(raw.startswith(b"\xff\xd8\xff"), f"Invalid JPEG header in {rel_art}")
+            self.assertGreater(len(raw), 10_000, f"Unexpectedly tiny artwork file: {rel_art}")
+
+        # CSS class consistency across static/css/*.css and static/js/*.js
+        css_all = "\n".join(p.read_text(encoding="utf-8") for p in sorted((STATIC_DIR / "css").glob("*.css")))
+        defined_classes = set(re.findall(r"\.([a-zA-Z_-][a-zA-Z0-9_-]*)", css_all))
+        for required_cls in (
+            "tarot-face-art",
+            "phase-curtain",
+            "phase-curtain-title",
+            "phase-curtain-sub",
+            "phase-curtain-rule",
+            "voice-studio",
+            "replay-card-grid",
+            "seat-art-badge",
+            "hero-stage",
+            "hero-fan",
+            "display-bg-layer",
+        ):
+            self.assertIn(required_cls, defined_classes, f"Missing required CSS class .{required_cls}")
+        for js_file in sorted((STATIC_DIR / "js").glob("*.js")):
+            src = js_file.read_text(encoding="utf-8")
+            used_cls = set()
+            for m in re.finditer(r'class="([^"]+)"', src):
+                cleaned = re.sub(r"\$\{[^}]+\}", " ", m.group(1))
+                for tok in cleaned.split():
+                    if re.match(r"^[a-zA-Z_-][a-zA-Z0-9_-]*$", tok) and not tok.endswith("-"):
+                        used_cls.add(tok)
+            undefined = sorted(used_cls - defined_classes)
+            self.assertEqual(undefined, [], f"{js_file.name} uses undefined CSS classes: {undefined}")
+
+        # Verify views_display.js NEVER accesses .self (zero-leak public view invariant)
+        disp_src = (STATIC_DIR / "js" / "views_display.js").read_text(encoding="utf-8")
+        self.assertNotIn(".self", disp_src, "views_display.js must NEVER read .self")
 
         # net.js 15s heartbeat & wss:// upgrade
         net_js = (STATIC_DIR / "js" / "net.js").read_text(encoding="utf-8")
@@ -594,6 +656,181 @@ if (swRegistered !== "/sw.js") {
   throw new Error("app.js failed to register /sw.js when document.readyState === 'complete' (swRegistered=" + swRegistered + ")");
 }
 
+// 8. icons.js cardArtUrl & HERO_BG_URL
+const { cardArtUrl, HERO_BG_URL } = await import("./static/js/icons.js");
+if (HERO_BG_URL !== "/static/img/hero-bg.jpg") throw new Error("Bad HERO_BG_URL: " + HERO_BG_URL);
+for (const r of ["werewolf", "wolf_king", "white_wolf_king", "seer", "witch", "hunter", "guard", "idiot", "villager"]) {
+  if (cardArtUrl(r) !== `/static/img/cards/${r}.jpg`) throw new Error("Bad cardArtUrl for " + r);
+}
+if (cardArtUrl(null) !== "/static/img/cards/back.jpg" || cardArtUrl("bogus") !== "/static/img/cards/back.jpg") {
+  throw new Error("cardArtUrl fallback broken");
+}
+
+// 9. audio.js neural personas, macOS voice switch (V4), ambient ducking + stopSpeech unduck (V5), shot SFX, testVoice URL
+let capturedAudioSrcs = [];
+globalThis.Audio = class FakeAudio {
+  constructor() { this._listeners = {}; this.volume = 1; }
+  addEventListener(ev, fn) { this._listeners[ev] = fn; }
+  play() {
+    capturedAudioSrcs.push(this.src);
+    if (this._listeners.ended) setTimeout(() => this._listeners.ended(), 0);
+    return Promise.resolve();
+  }
+  pause() {}
+};
+const store = {};
+globalThis.localStorage = {
+  getItem(k) { return Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null; },
+  setItem(k, v) { store[k] = String(v); },
+  removeItem(k) { delete store[k]; },
+};
+const aud2 = new JudgeAudio({ enabled: true });
+aud2.unlock();
+aud2.configureServerTts({
+  available: true,
+  engine: "edge_tts",
+  voice: "yunjian",
+  voices: ["yunjian", "yunxi", "xiaoxiao", "yunyang"],
+  personas: [
+    { id: "yunjian", label: "暗夜低沉男声 · 云健", style: "沉稳" },
+    { id: "xiaoxiao", label: "冷艳女法官 · 晓晓", style: "清冷" },
+  ],
+});
+if (!aud2.getState().serverTtsEnabled || aud2.getState().voice !== "yunjian") {
+  throw new Error("configureServerTts did not enable server TTS with yunjian");
+}
+aud2.setVoice("xiaoxiao");
+if (aud2.getState().voice !== "xiaoxiao" || store["moonveil_voice_persona"] !== "xiaoxiao") {
+  throw new Error("setVoice did not update & persist xiaoxiao");
+}
+capturedAudioSrcs = [];
+aud2.testVoice();
+await Promise.resolve();
+if (!capturedAudioSrcs.some((u) => u.includes("/api/tts?") && u.includes("voice=xiaoxiao"))) {
+  throw new Error("testVoice did not pass persona voice=xiaoxiao: " + JSON.stringify(capturedAudioSrcs));
+}
+// V4: switching to macos_say backend must NOT keep invalid saved "xiaoxiao" voice!
+aud2.configureServerTts({
+  available: true,
+  engine: "macos_say",
+  voice: "Tingting",
+  voices: ["Tingting", "Meijia"],
+  personas: [],
+});
+if (aud2.getState().voice !== "Tingting") {
+  throw new Error("V4: macos_say kept invalid saved edge persona voice=" + aud2.getState().voice);
+}
+// V5: ambient ducking during speech & unducking on stopSpeech() + shot SFX
+aud2.setAmbient("rain");
+aud2._setAmbientDucked(true);
+aud2.stopSpeech();
+if (aud2._ambientDucked) {
+  throw new Error("V5: stopSpeech() left ambient ducked!");
+}
+aud2.playCue("shot", true);
+
+// 10. V1: views_player.js Tarot card must put .tarot-face-art on <img>, NOT on .tarot-face <div>!
+const elTarot = makeEl();
+renderPlayerGame(elTarot, {
+  state: {
+    room_code: "ABCD", phase: "ROLE_REVEAL", day_number: 0, night_number: 0,
+    rules: {},
+    players: [{ seat: 1, name: "Host", alive: true, is_bot: false, connected: true, role_confirmed: false }],
+    self: { seat: 1, name: "Host", is_host: true, role: "seer", team: "good", alive: true, role_confirmed: false, available_actions: ["confirm_role"], private: { can_act: false } },
+  },
+  connectionStatus: "connected", voiceHostEnabled: false, audioState: {}, send() {},
+});
+if (elTarot.innerHTML.includes("tarot-back tarot-face-art") || elTarot.innerHTML.includes("tarot-front tarot-face-art")) {
+  throw new Error("V1: .tarot-face-art must be on <img>, not on .tarot-face <div>!");
+}
+if (!elTarot.innerHTML.includes('class="tarot-face-art"') || !elTarot.innerHTML.includes("/static/img/cards/seer.jpg")) {
+  throw new Error("V1: Tarot <img> missing class='tarot-face-art' or seer artwork");
+}
+
+// 11. V2: Phase curtain classes match components.css & views_display.js .seat-art-badge zero-leak check
+renderPlayerGame(elTarot, {
+  state: {
+    room_code: "ABCD", phase: "HUNTER_SHOOT", day_number: 1, night_number: 1,
+    rules: {},
+    players: [{ seat: 1, name: "Host", alive: false, is_bot: false, connected: true, revealed_role: "hunter" }],
+    self: { seat: 1, name: "Host", is_host: true, role: "hunter", team: "good", alive: false, available_actions: ["shoot"], private: { can_act: true, valid_targets: [] } },
+  },
+  connectionStatus: "connected", voiceHostEnabled: false, audioState: {}, send() {},
+});
+if (!elTarot.innerHTML.includes("phase-curtain is-danger") || !elTarot.innerHTML.includes("phase-curtain-sub")) {
+  throw new Error("V2: views_player.js phase curtain classes do not match components.css");
+}
+
+// Display seat-art-badge ONLY renders for revealed_role before GAME_OVER (never for secret unrevealed roles!)
+const elDisp2 = makeEl();
+renderDisplayView(elDisp2, {
+  state: {
+    room_code: "ABCD", phase: "DAY_SPEECH", day_number: 1, night_number: 1, player_count: 6,
+    players: [
+      { seat: 1, name: "SecretWolf", alive: true, revealed_role: null, role: null, team: null },
+      { seat: 2, name: "FlippedIdiot", alive: true, idiot_flipped: true, revealed_role: "idiot", role: null, team: null },
+    ],
+    public_log: [], rules: {},
+  },
+  connectionStatus: "connected", audioUnlocked: true, audioState: { enabled: true },
+  ttsPersonas: [{ id: "yunjian", label: "暗夜低沉男声 · 云健", style: "沉稳" }],
+  selectedVoice: "yunjian", setSelectedVoice() {},
+  wakeLockActive: true, testVoice() {}, getJoinUrl: (c) => `https://play.moonveil.app/?room=${c}`,
+});
+if (!elDisp2.innerHTML.includes("/static/img/cards/idiot.jpg") || !elDisp2.innerHTML.includes("seat-art-badge")) {
+  throw new Error("Display missing seat-art-badge for publicly revealed idiot");
+}
+if (elDisp2.innerHTML.includes("/static/img/cards/werewolf.jpg") || elDisp2.innerHTML.includes("/static/img/cards/back.jpg")) {
+  throw new Error("Display leaked artwork for unrevealed player!");
+}
+if (!elDisp2.innerHTML.includes("暗夜低沉男声")) {
+  throw new Error("Display audio bar missing persona selector");
+}
+
+// Display GAME_OVER renders replay-card-grid with artwork
+renderDisplayView(elDisp2, {
+  state: {
+    room_code: "ABCD", phase: "GAME_OVER", winner: "good", win_reason: "好人胜", player_count: 6,
+    players: [{ seat: 1, name: "P1", alive: true, role: "seer", team: "good" }],
+    replay_log: [{ seq: 1, day: 1, night: 1, phase: "GAME_OVER", kind: "gameover", summary: "好人胜" }],
+    public_log: [], rules: {},
+  },
+  connectionStatus: "connected", audioUnlocked: true, audioState: { enabled: true },
+  getJoinUrl: (c) => `https://play.moonveil.app/?room=${c}`,
+});
+if (!elDisp2.innerHTML.includes("replay-card-grid") || !elDisp2.innerHTML.includes("/static/img/cards/seer.jpg")) {
+  throw new Error("Display GAME_OVER missing illustrated Tarot replay gallery");
+}
+if (!elDisp2.innerHTML.includes("phase-curtain is-victory") || !elDisp2.innerHTML.includes("phase-curtain-sub")) {
+  throw new Error("V2: views_display.js GAME_OVER phase curtain classes mismatch components.css");
+}
+
+// Lobby Landing hero-stage & hero-fan + Lobby voice-studio personas
+if (!elLand.innerHTML.includes("hero-stage") || !elLand.innerHTML.includes("hero-fan")) {
+  throw new Error("Landing missing hero-stage / hero-fan");
+}
+const elLobbyStudio = makeEl();
+renderLobby(elLobbyStudio, {
+  state: {
+    room_code: "ABCD", preset_id: "6p_starter", player_count: 6,
+    role_counts: { werewolf: 2, villager: 2, seer: 1, hunter: 1 },
+    rules: { win_mode: "side", sheriff_enabled: false, ambient_noise: "rain" },
+    players: [{ seat: 1, name: "Host", is_host: true, is_bot: false, connected: true, alive: true }],
+    self: { is_host: true, seat: 1 },
+  },
+  serverInfo: null, connectionStatus: "connected", voiceHostEnabled: true,
+  wakeLockActive: true, canInstallPwa: false, isIosInstallHint: false,
+  ttsPersonas: [{ id: "yunjian", label: "暗夜低沉男声 · 云健", style: "沉稳" }],
+  selectedVoice: "yunjian", setSelectedVoice() {},
+  testVoice() {}, installPwa() {},
+  localUi: {}, setLocalUi() {}, unlockAudio() {}, notify() {}, send() {},
+  copyText() {}, openDisplayTab() {}, leaveRoom() {}, setVoiceHostEnabled() {},
+  getJoinUrl: (c) => `https://play.moonveil.app/?room=${c}`,
+});
+if (!elLobbyStudio.innerHTML.includes("voice-studio") || !elLobbyStudio.innerHTML.includes("暗夜低沉男声")) {
+  throw new Error("Lobby missing voice-studio persona pills");
+}
+
 print("JSC_CLOUD_MOBILE_OK");
 """
         proc = subprocess.run(
@@ -611,6 +848,108 @@ print("JSC_CLOUD_MOBILE_OK");
             f"JSC mobile reliability suite failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}",
         )
         self.assertIn("JSC_CLOUD_MOBILE_OK", proc.stdout)
+
+
+class TestNeuralTTSAndArtwork(unittest.IsolatedAsyncioTestCase):
+    async def test_mocked_edge_tts_personas_cache_prewarm_and_http_mpeg(self) -> None:
+        calls: list = []
+        fail_once = {"flag": True}
+
+        class FakeCommunicate:
+            def __init__(self, text: str, voice: str, rate: str = "+0%", pitch: str = "+0Hz") -> None:
+                self.text = text
+                self.voice = voice
+                self.rate = rate
+                self.pitch = pitch
+                calls.append((text, voice, rate, pitch))
+
+            async def stream(self):
+                if self.text == "FAIL_TRANSIENT" and fail_once["flag"]:
+                    fail_once["flag"] = False
+                    raise RuntimeError("transient network hiccup")
+                payload = f"ID3-MP3:{self.voice}:{self.rate}:{self.pitch}:{self.text}".encode("utf-8")
+                yield {"type": "audio", "data": payload[:12]}
+                yield {"type": "WordBoundary", "data": b""}
+                yield {"type": "audio", "data": payload[12:]}
+
+        fake_edge = types.SimpleNamespace(Communicate=FakeCommunicate)
+
+        with tempfile.TemporaryDirectory(prefix="moonveil_tts_test_") as tmp_dir:
+            with mock.patch.object(tts_mod, "edge_tts", fake_edge):
+                tts = JudgeTTS(disk_cache_dir=Path(tmp_dir))
+                self.assertTrue(tts.available)
+                self.assertEqual(tts.engine, "edge_tts")
+                status = tts.status()
+                self.assertEqual(status["engine"], "edge_tts")
+                self.assertEqual(status["voice"], "yunjian")
+                self.assertEqual({p["id"] for p in status["personas"]}, set(VOICE_PERSONAS.keys()))
+
+                # 1. All 4 personas synthesize MP3 with audio/mpeg
+                for pid, meta in VOICE_PERSONAS.items():
+                    data, mime = await tts.synthesize_with_type("天黑请闭眼", voice=pid)
+                    self.assertEqual(mime, "audio/mpeg")
+                    self.assertIn(meta["voice"].encode("utf-8"), data)
+                    self.assertIn(meta["pitch"].encode("utf-8"), data)
+
+                # 2. Rate clamping & invalid voice 400
+                data_fast, _ = await tts.synthesize_with_type("加速测试", voice="yunjian", rate=999)
+                self.assertIn(b"+19%", data_fast)
+                with self.assertRaises(TTSError) as ctx:
+                    await tts.synthesize_with_type("测试", voice="not_a_voice")
+                self.assertEqual(ctx.exception.status_code, 400)
+
+                # 3. In-memory LRU cache hit avoids re-calling edge_tts
+                before_calls = len(calls)
+                data_cached, mime_cached = await tts.synthesize_with_type("天黑请闭眼", voice="yunjian")
+                self.assertEqual(mime_cached, "audio/mpeg")
+                self.assertEqual(len(calls), before_calls)
+
+                # 4. Cross-instance disk cache hit avoids re-calling edge_tts
+                tts2 = JudgeTTS(disk_cache_dir=Path(tmp_dir))
+                data_disk, mime_disk = await tts2.synthesize_with_type("天黑请闭眼", voice="yunjian")
+                self.assertEqual(data_disk, data_cached)
+                self.assertEqual(mime_disk, "audio/mpeg")
+                self.assertEqual(len(calls), before_calls)
+
+                # 5. Resilient prewarm swallows transient errors & warms PREWARM_PHRASES
+                warmed = await tts.prewarm(["FAIL_TRANSIENT", PREWARM_PHRASES[0], PREWARM_PHRASES[1]])
+                self.assertEqual(warmed, 2)
+
+                # 6. Live HTTP /api/tts serves audio/mpeg + Cache-Control: public, max-age=86400
+                #    AND all 11 static/img/*.jpg artworks serve 200 OK image/jpeg!
+                server = WerewolfServer(host="127.0.0.1", port=0, tts=tts, tick_interval=0.2)
+                await server.start()
+                try:
+                    st, hdrs, body = await http_request(
+                        "127.0.0.1",
+                        server.port,
+                        "GET",
+                        "/api/tts?text=%E5%A4%A9%E9%BB%91%E8%AF%B7%E9%97%AD%E7%9C%BC&voice=xiaoxiao",
+                    )
+                    self.assertEqual(st, 200)
+                    self.assertEqual(hdrs.get("content-type"), "audio/mpeg")
+                    self.assertIn("max-age=86400", hdrs.get("cache-control", ""))
+                    self.assertIn(b"zh-CN-XiaoxiaoNeural", body)
+
+                    for img_path in (
+                        "/static/img/hero-bg.jpg",
+                        "/static/img/cards/back.jpg",
+                        "/static/img/cards/werewolf.jpg",
+                        "/static/img/cards/wolf_king.jpg",
+                        "/static/img/cards/white_wolf_king.jpg",
+                        "/static/img/cards/seer.jpg",
+                        "/static/img/cards/witch.jpg",
+                        "/static/img/cards/hunter.jpg",
+                        "/static/img/cards/guard.jpg",
+                        "/static/img/cards/idiot.jpg",
+                        "/static/img/cards/villager.jpg",
+                    ):
+                        st_i, hdrs_i, raw_i = await http_request("127.0.0.1", server.port, "GET", img_path)
+                        self.assertEqual(st_i, 200, f"Failed serving {img_path}")
+                        self.assertEqual(hdrs_i.get("content-type"), "image/jpeg")
+                        self.assertTrue(raw_i.startswith(b"\xff\xd8\xff"))
+                finally:
+                    await server.stop()
 
 
 if __name__ == "__main__":

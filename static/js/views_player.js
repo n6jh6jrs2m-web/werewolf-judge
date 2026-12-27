@@ -100,6 +100,22 @@ const AMBIENT_OPTIONS = [
 const WOLF_ROLES = new Set(['werewolf', 'wolf_king', 'white_wolf_king']);
 
 /** Escape untrusted text to prevent XSS. */
+const HERO_BG_PATH = '/static/img/hero-bg.jpg';
+
+function getCardArt(roleId) {
+  if (roleId && ROLE_META[roleId]) {
+    return `/static/img/cards/${encodeURIComponent(roleId)}.jpg`;
+  }
+  return '/static/img/cards/back.jpg';
+}
+
+const CURTAIN_META = {
+  NIGHT_START: { title: '夜幕降临', subtitle: '天黑请闭眼', tone: '' },
+  DAWN_ANNOUNCE: { title: '破晓时分', subtitle: '天亮了，请睁眼', tone: 'is-dawn' },
+  WHITE_WOLF_DRAG: { title: '白狼王自爆', subtitle: '猩红獠牙 · 强行带人', tone: 'is-danger' },
+  HUNTER_SHOOT: { title: '致命一枪', subtitle: '扳机已扣动', tone: 'is-danger' },
+};
+
 function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, (ch) => ({
     '&': '&amp;',
@@ -191,6 +207,10 @@ function getLocalState(container, state) {
       voteDraft: undefined, // number | null
       triggerDraft: undefined, // number | null
       voteFilter: 'latest', // 'latest' | 'history'
+      // Theatrical non-blocking transition curtain
+      curtain: null,
+      curtainTimer: null,
+      curtainSeq: 0,
     };
   }
   const ui = container._pgUi;
@@ -202,6 +222,8 @@ function getLocalState(container, state) {
     ui.confirmNextPhase = false;
     ui.confirmRestartLobby = false;
     clearPeekTimer(ui);
+    clearCurtainTimer(ui);
+    ui.curtain = null;
     ui.peekHolding = false;
     ui.peekTapOpen = false;
   }
@@ -229,10 +251,55 @@ function getLocalState(container, state) {
       if (state?.phase === 'GAME_OVER') {
         ui.drawer = null;
       }
+      if (prevPhase) {
+        triggerCurtain(ui, state, container);
+      }
     }
   }
 
   return ui;
+}
+
+function clearCurtainTimer(ui) {
+  if (ui.curtainTimer) {
+    clearTimeout(ui.curtainTimer);
+    ui.curtainTimer = null;
+  }
+}
+
+function triggerCurtain(ui, state, container) {
+  const phase = state?.phase;
+  let info = CURTAIN_META[phase] || null;
+  if (phase === 'GAME_OVER') {
+    const isGood = state?.winner === 'good';
+    info = {
+      title: isGood ? '黎明长存' : '暗夜降临',
+      subtitle: isGood ? '好人阵营胜利' : '狼人阵营胜利',
+      tone: isGood ? 'is-victory' : 'is-danger',
+    };
+  }
+  if (!info) return;
+  clearCurtainTimer(ui);
+  ui.curtainSeq += 1;
+  ui.curtain = { ...info, seq: ui.curtainSeq };
+  ui.curtainTimer = setTimeout(() => {
+    ui.curtain = null;
+    ui.curtainTimer = null;
+    const el = container?.querySelector?.('[data-pg-curtain]');
+    if (el && typeof el.remove === 'function') el.remove();
+  }, 1750);
+}
+
+function renderPhaseCurtain(ui) {
+  if (!ui?.curtain) return '';
+  const c = ui.curtain;
+  const toneCls = c.tone ? ` ${esc(c.tone)}` : '';
+  return `
+    <div class="phase-curtain${toneCls}" data-pg-curtain="${c.seq}" aria-hidden="true">
+      <div class="phase-curtain-title">${esc(c.title)}</div>
+      <div class="phase-curtain-rule"></div>
+      <div class="phase-curtain-sub">${esc(c.subtitle)}</div>
+    </div>`;
 }
 
 function clearPeekTimer(ui) {
@@ -582,6 +649,8 @@ function renderTarotCardMarkup(state, ui, { compact = false } = {}) {
   const revealed = ui.peekHolding || ui.peekTapOpen;
   const teammates = Array.isArray(priv.wolf_teammates) ? priv.wolf_teammates : [];
   const otherMates = teammates.filter((m) => m.seat !== self.seat);
+  const backArt = getCardArt(null);
+  const frontArt = getCardArt(roleId);
 
   return `
     <div class="tarot-stage" ${compact ? 'style="padding:0;"' : ''}>
@@ -592,33 +661,32 @@ function renderTarotCardMarkup(state, ui, { compact = false } = {}) {
         tabindex="0"
         aria-label="按住或点击查看底牌"
         aria-pressed="${revealed ? 'true' : 'false'}"
-        ${compact ? 'style="width:min(100%,240px);"' : ''}
+        style="aspect-ratio:2/3;${compact ? 'width:min(100%,220px);' : 'width:min(100%,270px);'}"
       >
         <div class="tarot-face tarot-back">
+          <img class="tarot-face-art" src="${esc(backArt)}" alt="封印底牌背面" draggable="false">
           <div class="tarot-seat-pill">${self.seat != null ? `${self.seat} 号底牌` : '秘密底牌'}</div>
-          <div class="tarot-seal-emblem">${icon('shield', 'icon-xl')}</div>
-          <div class="stack-sm text-center">
-            <h3>身份已封印</h3>
-            <small>请确认周围无人偷看</small>
-          </div>
-          <div class="tarot-hint">
-            ${icon('eye', 'icon-xs')}
-            <span>按住翻牌 · 轻点窥看 4 秒</span>
+          <div class="stack-sm text-center" style="align-items:center;">
+            <h3 style="font-family:var(--font-display);letter-spacing:0.12em;">身份已封印</h3>
+            <div class="tarot-hint">
+              ${icon('eye', 'icon-xs')}
+              <span>按住翻牌 · 轻点窥看 4 秒</span>
+            </div>
           </div>
         </div>
         <div class="tarot-face tarot-front team-${esc(meta.team)}">
+          <img class="tarot-face-art" src="${esc(frontArt)}" alt="${esc(meta.name)}塔罗牌面" draggable="false">
           <div class="tarot-seat-pill">${self.seat != null ? `${self.seat} 号玩家` : ''}</div>
-          <div class="tarot-role-icon">${icon(meta.icon, 'icon-xl')}</div>
-          <div class="stack-sm text-center" style="align-items:center;gap:6px;">
+          <div class="stack-sm text-center" style="align-items:center;gap:6px;width:100%;">
             <span class="badge ${esc(meta.teamBadge)}">${esc(meta.teamLabel)}</span>
-            <div class="tarot-role-name">${esc(meta.name)}</div>
+            <div class="tarot-role-name" style="font-family:var(--font-display);font-size:var(--text-2xl);text-shadow:0 2px 12px rgba(0,0,0,0.85);">${esc(meta.name)}</div>
+            <div class="tarot-role-desc" style="font-size:var(--text-xs);line-height:1.45;color:rgba(244,239,230,0.92);">${esc(meta.desc)}</div>
+            ${otherMates.length > 0 ? `
+              <div class="row-wrap row-center" style="gap:4px;margin-top:2px;">
+                <small class="text-danger" style="font-weight:700;">狼队友：</small>
+                ${otherMates.map((m) => `<span class="chip" style="min-height:22px;padding:1px 7px;background:rgba(185,28,28,0.32);border-color:rgba(239,68,68,0.55);">${m.seat}号${m.alive ? '' : '(出局)'}</span>`).join('')}
+              </div>` : ''}
           </div>
-          <div class="tarot-role-desc">${esc(meta.desc)}</div>
-          ${otherMates.length > 0 ? `
-            <div class="row-wrap row-center" style="gap:4px;">
-              <small class="text-danger" style="font-weight:700;">狼队友：</small>
-              ${otherMates.map((m) => `<span class="chip">${m.seat}号${m.alive ? '' : '(出局)'}</span>`).join('')}
-            </div>` : ''}
         </div>
       </div>
       <div class="text-muted" style="font-size:var(--text-xs);" data-pg-peek-status>
@@ -1432,24 +1500,27 @@ function renderGameOverView(state) {
       </section>
 
       <section class="card stack-sm">
-        <div class="card-title">${icon('users', 'icon-sm')} <span>全员身份揭晓</span></div>
-        <div class="grid-2">
+        <div class="card-title">${icon('users', 'icon-sm')} <span style="font-family:var(--font-display);">全员身份揭晓 · 命运塔罗</span></div>
+        <div class="replay-card-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:var(--space-2);">
           ${players.map((p) => {
             const meta = ROLE_META[p.role] || {};
             const isWolf = p.team === 'wolf';
+            const art = getCardArt(p.role);
             return `
-              <div class="card-muted stack-sm" style="gap:4px;border-color:${isWolf ? 'rgba(220,38,38,0.35)' : 'rgba(21,128,61,0.35)'};">
-                <div class="row-between">
-                  <span class="mono" style="font-weight:800;">${p.seat} 号</span>
-                  <span class="badge ${meta.teamBadge || (isWolf ? 'badge-danger' : 'badge-primary')}">${esc(formatRoleName(p.role))}</span>
+              <div class="card-muted" style="padding:0;overflow:hidden;position:relative;aspect-ratio:2/3;border-color:${isWolf ? 'rgba(239,68,68,0.48)' : 'rgba(212,175,110,0.38)'};${p.alive ? '' : 'filter:saturate(0.45);'}">
+                <img src="${esc(art)}" alt="${esc(formatRoleName(p.role))}" loading="lazy" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;">
+                <div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(8,9,13,0.62) 0%,transparent 35%,rgba(8,9,13,0.78) 68%,rgba(8,9,13,0.96) 100%);"></div>
+                <div class="row-between" style="position:relative;z-index:2;padding:6px 8px;">
+                  <span class="mono" style="font-weight:800;font-size:var(--text-xs);text-shadow:0 1px 4px #000;">${p.seat} 号</span>
+                  ${p.alive ? `<span class="badge badge-primary" style="font-size:10px;padding:1px 6px;">存活</span>` : `<span class="badge badge-danger" style="font-size:10px;padding:1px 6px;">出局</span>`}
                 </div>
-                <div class="row" style="font-size:var(--text-sm);">
-                  ${icon(meta.icon || 'villager', 'icon-xs')}
-                  <span class="truncate">${esc(p.name)}</span>
+                <div class="stack-sm" style="position:absolute;left:0;right:0;bottom:0;z-index:2;padding:8px;gap:2px;">
+                  <span style="font-family:var(--font-display);font-weight:700;font-size:var(--text-base);color:${isWolf ? 'var(--color-danger-text)' : 'var(--color-accent-text)'};">${esc(formatRoleName(p.role))}</span>
+                  <span class="truncate" style="font-size:var(--text-xs);color:#F4EFE6;">${esc(p.name)}</span>
+                  <small style="font-size:10px;color:#A39D93;">
+                    ${p.alive ? '存活至终局' : `${p.death_day != null ? `第${p.death_day}天 · ` : ''}${formatDeathCause(p.death_cause)}`}
+                  </small>
                 </div>
-                <small>
-                  ${p.alive ? '存活至终局' : `${p.death_day != null ? `第${p.death_day}天 · ` : ''}${formatDeathCause(p.death_cause)}`}
-                </small>
               </div>`;
           }).join('')}
         </div>
@@ -1623,7 +1694,7 @@ function renderHostDrawer(state, ctx, ui) {
             </div>`).join('')}
         </div>
 
-        <div class="card-muted stack-sm">
+        <div class="card-muted stack-sm voice-studio">
           <div class="row-between">
             <small class="text-muted">本机法官公放（无电脑模式）</small>
             <span class="badge ${ctx?.wakeLockActive ? 'badge-primary' : 'badge-gold'}">
@@ -1635,6 +1706,19 @@ function renderHostDrawer(state, ctx, ui) {
             ${icon(ctx?.voiceHostEnabled ? 'volume' : 'volume_off', 'icon-sm')}
             ${ctx?.voiceHostEnabled ? '关闭本机法官语音公放' : '在本机开启法官语音公放'}
           </button>
+          ${Array.isArray(ctx?.ttsPersonas) && ctx.ttsPersonas.length > 0 ? `
+            <div class="stack-sm" style="gap:4px;">
+              <small class="text-muted">法官音色</small>
+              <div class="row-wrap" style="gap:6px;">
+                ${ctx.ttsPersonas.map((p) => {
+                  const active = (ctx.selectedVoice || ctx.audioState?.voice || ctx.ttsPersonas[0]?.id) === p.id;
+                  return `
+                    <button type="button" class="btn btn-sm ${active ? 'btn-gold' : 'btn-outline'}" style="min-height:36px;padding:0 10px;" data-pg-action="select-voice" data-voice="${esc(p.id)}" title="${esc(p.style || '')}">
+                      ${esc(p.label || p.id)}
+                    </button>`;
+                }).join('')}
+              </div>
+            </div>` : ''}
           <div class="btn-group">
             ${typeof ctx?.testVoice === 'function' ? `
               <button type="button" class="btn btn-outline" data-pg-action="test-voice">
@@ -1797,6 +1881,12 @@ function bindEvents(container) {
       case 'test-voice':
         ctx.unlockAudio?.();
         if (typeof ctx.testVoice === 'function') ctx.testVoice();
+        break;
+      case 'select-voice':
+        ctx.unlockAudio?.();
+        if (typeof ctx.setSelectedVoice === 'function') ctx.setSelectedVoice(btn.dataset.voice || '');
+        else ctx.audio?.setVoice?.(btn.dataset.voice || '');
+        rerender();
         break;
       case 'open-display':
         ctx.openDisplayTab?.(ctx.state?.room_code);
@@ -2052,7 +2142,7 @@ export function renderPlayerGame(container, ctx) {
   else if (ui.drawer === 'host' && state?.self?.is_host) drawerHtml = renderHostDrawer(state, ctx, ui);
 
   container.innerHTML = `
-    <div class="app-shell" data-pg-root="true">
+    <div class="app-shell" data-pg-root="true" style="position:relative;">
       ${renderTopBar(state, ctx, ui)}
       <main class="app-main">
         ${!isNight && phase !== 'ROLE_REVEAL' && phase !== 'GAME_OVER' ? renderJudgeBanner(state) : ''}
@@ -2060,5 +2150,6 @@ export function renderPlayerGame(container, ctx) {
         ${mainHtml}
       </main>
       ${drawerHtml}
+      ${renderPhaseCurtain(ui)}
     </div>`;
 }

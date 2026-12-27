@@ -7,6 +7,25 @@
  */
 
 const VALID_AMBIENTS = new Set(['off', 'rain', 'fireplace', 'wind']);
+const VOICE_STORAGE_KEY = 'moonveil_voice_persona';
+
+function loadSavedVoice() {
+  try {
+    if (typeof localStorage === 'undefined') return '';
+    return String(localStorage.getItem(VOICE_STORAGE_KEY) || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+function saveVoice(voiceId) {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    if (voiceId) localStorage.setItem(VOICE_STORAGE_KEY, voiceId);
+  } catch {
+    // Ignore private browsing / quota errors
+  }
+}
 
 function clamp01(v) {
   const n = Number(v);
@@ -27,6 +46,12 @@ export class JudgeAudio {
     this._enabled = options.enabled !== false;
     this._volume = clamp01(options.volume ?? 0.85);
     this._serverTtsEnabled = Boolean(options.serverTtsEnabled);
+    this._serverTtsUserForced = false;
+    this._serverEngine = 'browser';
+    this._voice = options.voice || loadSavedVoice() || 'yunjian';
+    this._personas = [];
+    this._ambientDucked = false;
+    this._unduckTimer = null;
     this._unlocked = false;
 
     this._queue = [];
@@ -84,6 +109,9 @@ export class JudgeAudio {
       enabled: this._enabled,
       volume: this._volume,
       serverTtsEnabled: this._serverTtsEnabled,
+      serverEngine: this._serverEngine,
+      voice: this._voice,
+      personas: this._personas,
       ambientMode: this._ambientMode,
       isSpeaking: this._isSpeaking,
       unlocked: this._unlocked,
@@ -370,9 +398,61 @@ export class JudgeAudio {
     this._emitState();
   }
 
-  setServerTts(enabled) {
+  setServerTts(enabled, userInitiated = true) {
     this._serverTtsEnabled = Boolean(enabled);
+    if (userInitiated) {
+      this._serverTtsUserForced = true;
+    }
     this._emitState();
+  }
+
+  /**
+   * Configure server-side Neural TTS metadata from GET /api/info.
+   * Automatically prefers server neural voice when available unless user manually overrode it.
+   */
+  configureServerTts(ttsInfo) {
+    if (!ttsInfo || typeof ttsInfo !== 'object') return;
+    this._serverEngine = ttsInfo.engine || (ttsInfo.available ? 'server' : 'browser');
+    this._personas = Array.isArray(ttsInfo.personas) ? ttsInfo.personas : [];
+
+    const saved = loadSavedVoice();
+    const personaIds = this._personas.map((p) => p && p.id).filter(Boolean);
+    const serverVoices = Array.isArray(ttsInfo.voices) ? ttsInfo.voices.filter(Boolean) : [];
+    const allowedIds = new Set([...personaIds, ...serverVoices]);
+    if (saved && allowedIds.has(saved)) {
+      this._voice = saved;
+    } else if (ttsInfo.voice) {
+      this._voice = String(ttsInfo.voice);
+    } else if (allowedIds.size === 0 && saved) {
+      this._voice = saved;
+    }
+
+    if (ttsInfo.available && !this._serverTtsUserForced) {
+      this._serverTtsEnabled = true;
+    }
+    this._emitState();
+  }
+
+  setVoice(voiceId) {
+    const clean = String(voiceId || '').trim();
+    if (!clean) return;
+    this._voice = clean;
+    saveVoice(clean);
+    this._emitState();
+  }
+
+  _setAmbientDucked(ducked) {
+    if (this._unduckTimer) {
+      clearTimeout(this._unduckTimer);
+      this._unduckTimer = null;
+    }
+    this._ambientDucked = Boolean(ducked);
+    if (!this._ctx || !this._ambientBus || this._ambientMode === 'off') return;
+    const now = this._ctx.currentTime;
+    const target = this._ambientDucked ? 0.35 : 1.0;
+    this._ambientBus.gain.cancelScheduledValues(now);
+    this._ambientBus.gain.setValueAtTime(this._ambientBus.gain.value, now);
+    this._ambientBus.gain.linearRampToValueAtTime(target, now + (ducked ? 0.22 : 0.65));
   }
 
   /**
@@ -433,6 +513,9 @@ export class JudgeAudio {
       }
     }
     this._isSpeaking = false;
+    if (this._ambientDucked) {
+      this._setAmbientDucked(false);
+    }
     this._emitState();
   }
 
@@ -447,6 +530,7 @@ export class JudgeAudio {
     }
 
     this._isSpeaking = true;
+    this._setAmbientDucked(true);
     this._emitState();
 
     try {
@@ -470,6 +554,14 @@ export class JudgeAudio {
 
     if (this._queue.length > 0 && this._enabled) {
       this._drainQueue();
+    } else {
+      // Smoothly swell ambient masking noise back up 350ms after speech ends
+      if (this._unduckTimer) clearTimeout(this._unduckTimer);
+      this._unduckTimer = setTimeout(() => {
+        if (!this._isSpeaking) {
+          this._setAmbientDucked(false);
+        }
+      }, 350);
     }
   }
 
@@ -479,7 +571,8 @@ export class JudgeAudio {
         resolve(false);
         return;
       }
-      const url = `/api/tts?text=${encodeURIComponent(text)}`;
+      const voiceParam = this._voice ? `&voice=${encodeURIComponent(this._voice)}` : '';
+      const url = `/api/tts?text=${encodeURIComponent(text)}${voiceParam}`;
       const audio = new Audio();
       audio.preload = 'auto';
       audio.volume = this._volume;
@@ -588,52 +681,99 @@ export class JudgeAudio {
 
     switch (cueName) {
       case 'nightfall': {
-        // Deep ominous gong + falling fifth
-        this._playTone(ctx, out, 146.83, 110, 'sine', now, 1.8, 0.42);
-        this._playTone(ctx, out, 220, 164.81, 'triangle', now + 0.08, 1.4, 0.16);
-        this._playTone(ctx, out, 73.42, 65.41, 'sine', now, 2.2, 0.28);
+        // Multi-partial bronze temple gong (110/164/223Hz) + eerie filtered wind howl sweep
+        this._playTone(ctx, out, 110, 108, 'sine', now, 2.8, 0.34);
+        this._playTone(ctx, out, 164.81, 160, 'triangle', now + 0.02, 2.3, 0.16);
+        this._playTone(ctx, out, 223.4, 214, 'sine', now + 0.04, 1.9, 0.1);
+        this._playTone(ctx, out, 55, 51.9, 'sine', now, 3.0, 0.24);
+        this._playNoiseSweep(ctx, out, now + 0.15, 2.2, 620, 180, 0.14);
         break;
       }
       case 'dawn': {
-        // Warm rising bell triad (C5 - E5 - G5)
-        this._playTone(ctx, out, 523.25, 523.25, 'sine', now, 1.1, 0.2);
-        this._playTone(ctx, out, 659.25, 659.25, 'sine', now + 0.16, 1.2, 0.2);
-        this._playTone(ctx, out, 783.99, 783.99, 'triangle', now + 0.32, 1.5, 0.18);
+        // Warm golden rising fifth chimes + bright morning shimmer
+        this._playTone(ctx, out, 392.0, 392.0, 'sine', now, 1.5, 0.16);
+        this._playTone(ctx, out, 587.33, 587.33, 'triangle', now + 0.14, 1.6, 0.18);
+        this._playTone(ctx, out, 783.99, 783.99, 'sine', now + 0.28, 1.9, 0.15);
+        this._playTone(ctx, out, 1174.66, 1174.66, 'sine', now + 0.36, 1.6, 0.07);
         break;
       }
-      case 'vote': {
-        // Crisp wooden gavel / stone tap double beat
-        this._playTone(ctx, out, 280, 120, 'triangle', now, 0.14, 0.32);
-        this._playTone(ctx, out, 210, 95, 'triangle', now + 0.13, 0.18, 0.26);
+      case 'shot': {
+        // Dramatic flintlock/gunshot crack + 95Hz body punch + dark reverb tail
+        this._playNoiseSweep(ctx, out, now, 0.12, 3600, 900, 0.52);
+        this._playTone(ctx, out, 95, 34, 'sawtooth', now, 0.26, 0.38);
+        this._playNoiseSweep(ctx, out, now + 0.04, 0.72, 1100, 120, 0.22);
         break;
       }
       case 'bomb': {
-        // Low explosion noise burst + sub drop
-        this._playNoiseBurst(ctx, out, now, 0.75, 420, 0.48);
-        this._playTone(ctx, out, 130, 36, 'sawtooth', now, 0.55, 0.28);
+        // Cinematic sub-bass explosion sweep (90Hz -> 28Hz) + sharp transient
+        this._playNoiseBurst(ctx, out, now, 0.95, 680, 0.52);
+        this._playTone(ctx, out, 90, 28, 'sawtooth', now, 0.85, 0.36);
+        this._playTone(ctx, out, 64, 24, 'sine', now, 1.05, 0.34);
+        break;
+      }
+      case 'vote': {
+        // Heavy mahogany gavel / wax-seal stamp thud
+        this._playTone(ctx, out, 195, 76, 'triangle', now, 0.18, 0.36);
+        this._playNoiseBurst(ctx, out, now, 0.05, 920, 0.18);
+        this._playTone(ctx, out, 165, 62, 'triangle', now + 0.15, 0.22, 0.28);
         break;
       }
       case 'victory': {
-        // Celebratory brassy arpeggio (D4 - F#4 - A4 - D5)
-        const notes = [293.66, 369.99, 440.0, 587.33];
+        // Rich triumphant brass-bell harmonic swell (D4 - A4 - D5 - F#5)
+        const notes = [293.66, 440.0, 587.33, 739.99];
         notes.forEach((freq, i) => {
-          this._playTone(ctx, out, freq, freq, 'triangle', now + i * 0.13, 0.9, 0.22);
-          this._playTone(ctx, out, freq * 2, freq * 2, 'sine', now + i * 0.13, 0.7, 0.08);
+          this._playTone(ctx, out, freq, freq, 'triangle', now + i * 0.12, 1.4, 0.18);
+          this._playTone(ctx, out, freq * 2, freq * 2, 'sine', now + i * 0.12, 1.1, 0.07);
         });
+        this._playTone(ctx, out, 146.83, 146.83, 'sine', now, 2.0, 0.22);
         break;
       }
       case 'tick': {
-        this._playTone(ctx, out, 980, 720, 'sine', now, 0.045, 0.12);
+        this._playTone(ctx, out, 980, 720, 'sine', now, 0.04, 0.11);
         break;
       }
       case 'confirm': {
-        this._playTone(ctx, out, 520, 660, 'sine', now, 0.11, 0.16);
-        this._playTone(ctx, out, 784, 784, 'sine', now + 0.08, 0.16, 0.14);
+        // Tactile wax-seal click
+        this._playNoiseBurst(ctx, out, now, 0.025, 2200, 0.14);
+        this._playTone(ctx, out, 460, 620, 'sine', now, 0.09, 0.14);
+        this._playTone(ctx, out, 690, 690, 'sine', now + 0.06, 0.14, 0.11);
         break;
       }
       default:
         break;
     }
+  }
+
+  _playNoiseSweep(ctx, dest, startTime, duration, startHz, endHz, peakGain) {
+    const sampleCount = Math.max(1, Math.floor(ctx.sampleRate * duration));
+    const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < sampleCount; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.Q.value = 1.1;
+    if (filter.frequency && typeof filter.frequency.setValueAtTime === 'function') {
+      filter.frequency.setValueAtTime(Math.max(40, startHz), startTime);
+      filter.frequency.exponentialRampToValueAtTime(Math.max(40, endHz), startTime + duration);
+    } else if (filter.frequency) {
+      filter.frequency.value = Math.max(40, startHz);
+    }
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, startTime);
+    gain.gain.linearRampToValueAtTime(peakGain, startTime + Math.min(0.04, duration * 0.2));
+    gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(dest);
+    src.start(startTime);
+    src.stop(startTime + duration + 0.03);
   }
 
   _playTone(ctx, dest, startFreq, endFreq, type, startTime, duration, peakGain) {
@@ -667,8 +807,12 @@ export class JudgeAudio {
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(cutoffHz, startTime);
-    filter.frequency.exponentialRampToValueAtTime(65, startTime + duration);
+    if (filter.frequency && typeof filter.frequency.setValueAtTime === 'function') {
+      filter.frequency.setValueAtTime(cutoffHz, startTime);
+      filter.frequency.exponentialRampToValueAtTime(65, startTime + duration);
+    } else if (filter.frequency) {
+      filter.frequency.value = cutoffHz;
+    }
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, startTime);

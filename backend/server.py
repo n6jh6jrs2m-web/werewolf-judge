@@ -22,7 +22,8 @@ from urllib.parse import parse_qs, unquote, urlparse
 from .engine import EngineError, GameEngine
 from .models import ROLE_METADATA, RoomState, VoiceCue
 from .presets import DEFAULT_PRESET_ID, list_presets
-from .tts import MacOSTTS, TTSError
+from .tts import JudgeTTS, TTSError
+from .voice_script import PREWARM_PHRASES
 from .ws import (
     WebSocketClosed,
     WebSocketConnection,
@@ -76,6 +77,7 @@ HTTP_REASON_PHRASES: Dict[int, str] = {
     413: "Payload Too Large",
     426: "Upgrade Required",
     500: "Internal Server Error",
+    502: "Bad Gateway",
     503: "Service Unavailable",
     504: "Gateway Timeout",
 }
@@ -204,7 +206,7 @@ class WerewolfServer:
         port: int = 8765,
         static_dir: Optional[Path] = None,
         engine: Optional[GameEngine] = None,
-        tts: Optional[MacOSTTS] = None,
+        tts: Optional[JudgeTTS] = None,
         tick_interval: float = TICK_INTERVAL_SECONDS,
         room_ttl_seconds: Optional[float] = None,
         public_base_url: Optional[str] = None,
@@ -214,7 +216,7 @@ class WerewolfServer:
         self.port = self.requested_port
         self.static_dir = Path(static_dir or DEFAULT_STATIC_DIR).resolve()
         self.engine = engine or GameEngine()
-        self.tts = tts if tts is not None else MacOSTTS()
+        self.tts = tts if tts is not None else JudgeTTS()
         self.tick_interval = tick_interval
         self.room_ttl_seconds = (
             _env_room_ttl_seconds()
@@ -235,6 +237,7 @@ class WerewolfServer:
 
         self._server: Optional[asyncio.AbstractServer] = None
         self._tick_task: Optional[asyncio.Task] = None
+        self._prewarm_task: Optional[asyncio.Task] = None
         self._closing = False
 
     # ------------------------------------------------------------------
@@ -301,16 +304,23 @@ class WerewolfServer:
         if sockets:
             self.port = sockets[0].getsockname()[1]
         self._tick_task = asyncio.create_task(self._tick_loop(), name="werewolf-tick")
+        if self.tts.engine == "edge_tts" and self.tts.available:
+            self._prewarm_task = asyncio.create_task(
+                self.tts.prewarm(PREWARM_PHRASES),
+                name="werewolf-tts-prewarm",
+            )
 
     async def stop(self) -> None:
         self._closing = True
-        if self._tick_task is not None:
-            self._tick_task.cancel()
-            try:
-                await self._tick_task
-            except asyncio.CancelledError:
-                pass
-            self._tick_task = None
+        for task_attr in ("_prewarm_task", "_tick_task"):
+            task = getattr(self, task_attr)
+            if task is not None:
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+                setattr(self, task_attr, None)
 
         # Close all active WebSocket clients cleanly
         clients = list(self._all_clients)
@@ -663,15 +673,19 @@ class WerewolfServer:
         voice = params.get("voice", [None])[0]
         rate = params.get("rate", [None])[0]
         try:
-            wav_bytes = await self.tts.synthesize(text=text, voice=voice, rate=rate)
+            audio_bytes, content_type = await self.tts.synthesize_with_type(
+                text=text,
+                voice=voice,
+                rate=rate,
+            )
         except TTSError as exc:
             raise _HTTPError(exc.status_code, exc.code, exc.message) from exc
         await self._send_response(
             writer,
             200,
-            wav_bytes,
-            "audio/wav",
-            extra_headers={"Cache-Control": "private, max-age=3600"},
+            audio_bytes,
+            content_type,
+            extra_headers={"Cache-Control": "public, max-age=86400"},
         )
 
     async def _serve_confined_static(

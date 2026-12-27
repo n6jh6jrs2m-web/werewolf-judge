@@ -8,6 +8,8 @@ RUN useradd --create-home --shell /bin/sh appuser
 
 WORKDIR /app
 
+RUN pip install --no-cache-dir edge-tts
+
 COPY backend/ ./backend/
 COPY static/ ./static/
 COPY run.py ./run.py

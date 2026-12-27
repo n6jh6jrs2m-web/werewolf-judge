@@ -1,72 +1,76 @@
-/* Tabletop Dark Mystery — Design Tokens & OLED Night Shield
+/* Moonlit Velvet & Antiqued Brass — Gothic Tabletop Design Tokens
  * 100% offline, zero external fonts or dependencies.
  */
 
 :root {
-  /* Core palette */
-  --color-bg: #0F172A;
-  --color-bg-elevated: #131D33;
-  --color-card: #192134;
-  --color-card-hover: #1F2A42;
-  --color-muted: #0F1F2B;
-  --color-surface-glass: rgba(25, 33, 52, 0.86);
-  --color-backdrop: rgba(4, 7, 16, 0.76);
-  --color-border: rgba(255, 255, 255, 0.09);
-  --color-border-strong: rgba(255, 255, 255, 0.18);
+  /* Core obsidian velvet & brass palette */
+  --color-bg: #08090D;
+  --color-bg-elevated: #0E1017;
+  --color-card: #12141C;
+  --color-card-hover: #181B26;
+  --color-muted: #0C0E14;
+  --color-surface-glass: rgba(12, 14, 20, 0.88);
+  --color-backdrop: rgba(4, 5, 8, 0.82);
+  --color-border: rgba(212, 175, 110, 0.20);
+  --color-border-strong: rgba(212, 175, 110, 0.36);
+  --color-border-subtle: rgba(244, 239, 230, 0.08);
 
-  /* Brand & semantic */
-  --color-primary: #15803D;
-  --color-primary-hover: #16A34A;
-  --color-secondary: #166534;
-  --color-primary-soft: rgba(21, 128, 61, 0.18);
-  --color-primary-text: #4ADE80;
+  /* Brand & semantic accents */
+  --color-primary: #047857;
+  --color-primary-hover: #059669;
+  --color-secondary: #065F46;
+  --color-primary-soft: rgba(16, 185, 129, 0.16);
+  --color-primary-text: #34D399;
 
-  --color-accent: #D97706;
-  --color-accent-bright: #F59E0B;
-  --color-accent-soft: rgba(245, 158, 11, 0.16);
-  --color-accent-text: #FBBF24;
+  --color-accent: #C59B57;
+  --color-accent-bright: #D4AF6E;
+  --color-accent-light: #F2D29B;
+  --color-accent-soft: rgba(212, 175, 110, 0.15);
+  --color-accent-text: #F2D29B;
 
-  --color-danger: #DC2626;
-  --color-danger-hover: #EF4444;
-  --color-danger-soft: rgba(220, 38, 38, 0.18);
+  --color-danger: #B91C1C;
+  --color-danger-hover: #DC2626;
+  --color-danger-soft: rgba(185, 28, 28, 0.20);
   --color-danger-text: #F87171;
 
-  --color-info: #0284C7;
-  --color-info-soft: rgba(2, 132, 199, 0.18);
-  --color-info-text: #7DD3FC;
+  --color-info: #4F46E5;
+  --color-info-soft: rgba(99, 102, 241, 0.18);
+  --color-info-text: #A5B4FC;
 
-  --color-purple: #7C3AED;
-  --color-purple-soft: rgba(124, 58, 237, 0.18);
+  --color-purple: #6366F1;
+  --color-purple-soft: rgba(99, 102, 241, 0.18);
   --color-purple-text: #C4B5FD;
 
-  /* Text (all >= 4.5:1 against --color-bg & --color-card) */
-  --color-text: #F8FAFC;
-  --color-text-secondary: #CBD5E1;
-  --color-text-muted: #94A3B8;
-  --color-text-on-primary: #F8FAFC;
-  --color-text-on-accent: #0B1120;
-  --color-text-on-danger: #F8FAFC;
+  /* Typography colors (all >= 4.5:1 on obsidian velvet & smoked cards) */
+  --color-text: #F4EFE6;
+  --color-text-secondary: #D4CEC2;
+  --color-text-muted: #A39D93;
+  --color-text-on-primary: #F4EFE6;
+  --color-text-on-accent: #0B0A08;
+  --color-text-on-danger: #F4EFE6;
 
-  /* Role team accents */
+  /* Role team & faction aura colors */
   --role-wolf: #EF4444;
-  --role-god: #F59E0B;
-  --role-villager: #38BDF8;
-  --role-witch: #A78BFA;
+  --role-god: #F2D29B;
+  --role-villager: #93C5FD;
+  --role-witch: #C4B5FD;
   --role-guard: #34D399;
-  --role-seer: #FBBF24;
+  --role-seer: #F2D29B;
   --role-hunter: #FB923C;
-  --role-idiot: #60A5FA;
+  --role-idiot: #818CF8;
 
-  /* Focus */
-  --focus-ring: 0 0 0 2px #0F172A, 0 0 0 4px #F59E0B;
+  /* Focus ring */
+  --focus-ring: 0 0 0 2px #08090D, 0 0 0 4px #D4AF6E;
 
-  /* Ambient radial felt wash */
+  /* Atmospheric moonlit velvet wash */
   --bg-atmosphere:
-    radial-gradient(ellipse 80% 55% at 50% 0%, rgba(21, 128, 61, 0.12), transparent 65%),
-    radial-gradient(ellipse 65% 45% at 50% 100%, rgba(217, 119, 6, 0.08), transparent 62%),
-    linear-gradient(180deg, #0B1222 0%, #0F172A 45%, #0D1526 100%);
+    radial-gradient(ellipse 90% 52% at 50% -6%, rgba(212, 175, 110, 0.11), transparent 62%),
+    radial-gradient(ellipse 70% 48% at 15% 100%, rgba(185, 28, 28, 0.08), transparent 60%),
+    radial-gradient(ellipse 65% 44% at 88% 92%, rgba(99, 102, 241, 0.08), transparent 62%),
+    linear-gradient(180deg, #07080C 0%, #08090D 48%, #0A0B10 100%);
 
-  /* Typography — offline Chinese stack */
+  /* Typography — offline Chinese serif display + crisp sans + tabular mono */
+  --font-display: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", "Palatino Linotype", Georgia, serif;
   --font-sans: "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", "WenQuanYi Micro Hei", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: ui-monospace, "SF Mono", "Menlo", "Monaco", "Cascadia Mono", "Consolas", monospace;
 
@@ -77,47 +81,47 @@
   --text-xl: 1.25rem;      /* 20px */
   --text-2xl: 1.5rem;      /* 24px */
   --text-3xl: 1.875rem;    /* 30px */
-  --text-4xl: 2.25rem;     /* 36px */
+  --text-4xl: 2.375rem;    /* 38px */
 
   /* Spacing scale */
-  --space-1: 0.25rem;   /* 4px */
-  --space-2: 0.5rem;    /* 8px */
-  --space-3: 0.75rem;   /* 12px */
-  --space-4: 1rem;      /* 16px */
-  --space-5: 1.25rem;   /* 20px */
-  --space-6: 1.5rem;    /* 24px */
-  --space-8: 2rem;      /* 32px */
-  --space-10: 2.5rem;   /* 40px */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
 
   /* Touch & layout metrics */
   --touch-min: 44px;
   --touch-gap: 8px;
   --topbar-height: 58px;
-  --container-max: 1400px;
+  --container-max: 1440px;
   --mobile-max: 560px;
 
   /* Radii */
   --radius-xs: 6px;
   --radius-sm: 10px;
   --radius-md: 14px;
-  --radius-lg: 20px;
-  --radius-xl: 26px;
+  --radius-lg: 18px;
+  --radius-xl: 24px;
   --radius-pill: 999px;
 
-  /* Shadows & glows */
-  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.32);
-  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.42);
-  --shadow-lg: 0 18px 48px rgba(0, 0, 0, 0.56);
-  --glow-primary: 0 0 20px rgba(21, 128, 61, 0.35);
-  --glow-accent: 0 0 22px rgba(245, 158, 11, 0.32);
-  --glow-danger: 0 0 22px rgba(220, 38, 38, 0.36);
+  /* Shadows & gilded glows */
+  --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.48);
+  --shadow-md: 0 10px 30px rgba(0, 0, 0, 0.6);
+  --shadow-lg: 0 22px 60px rgba(0, 0, 0, 0.74);
+  --glow-primary: 0 0 24px rgba(16, 185, 129, 0.28);
+  --glow-accent: 0 0 26px rgba(212, 175, 110, 0.34);
+  --glow-danger: 0 0 24px rgba(239, 68, 68, 0.34);
 
   /* Transitions */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
   --dur-fast: 140ms;
-  --dur-normal: 240ms;
-  --dur-slow: 420ms;
+  --dur-normal: 250ms;
+  --dur-slow: 460ms;
 
   /* Z-index layers */
   --z-base: 1;
@@ -126,7 +130,8 @@
   --z-banner: 50;
   --z-drawer: 80;
   --z-modal: 100;
-  --z-toast: 120;
+  --z-curtain: 115;
+  --z-toast: 130;
 
   /* Safe area helpers */
   --safe-top: env(safe-area-inset-top, 0px);
@@ -136,73 +141,73 @@
 }
 
 /* =========================================================================
- * CRITICAL REAL-WORLD OFFLINE FEATURE: OLED Night Shield
- * Activates on body.night-shield during night phases so phone screens never
- * illuminate a player's face or leak light across the table in a dim room.
+ * OLED NIGHT SHIELD — Ultra-Low-Luminance Stealth Mode
+ * Prevents phone screens from lighting up players' faces during night phases.
  * ========================================================================= */
 body.night-shield {
-  --color-bg: #040507;
-  --color-bg-elevated: #07080B;
-  --color-card: #0A0C10;
-  --color-card-hover: #0F1218;
-  --color-muted: #06070A;
-  --color-surface-glass: rgba(10, 12, 16, 0.94);
-  --color-backdrop: rgba(0, 0, 0, 0.9);
-  --color-border: #14171F;
-  --color-border-strong: #232836;
+  --color-bg: #000000;
+  --color-bg-elevated: #030305;
+  --color-card: #050507;
+  --color-card-hover: #0A0A0E;
+  --color-muted: #030304;
+  --color-surface-glass: rgba(3, 3, 5, 0.96);
+  --color-backdrop: rgba(0, 0, 0, 0.94);
+  --color-border: #141418;
+  --color-border-strong: #22201C;
+  --color-border-subtle: #111114;
 
-  /* Low-glare subdued accents — zero harsh bright whites or glowing halos */
-  --color-primary: #13552B;
-  --color-primary-hover: #176A36;
-  --color-secondary: #0E3F20;
-  --color-primary-soft: rgba(19, 85, 43, 0.22);
-  --color-primary-text: #4D9E6A;
+  --color-primary: #064E3B;
+  --color-primary-hover: #065F46;
+  --color-secondary: #022C22;
+  --color-primary-soft: rgba(6, 78, 59, 0.24);
+  --color-primary-text: #4D9E80;
 
-  --color-accent: #9A5A0A;
-  --color-accent-bright: #B86F14;
-  --color-accent-soft: rgba(154, 90, 10, 0.16);
-  --color-accent-text: #C98932;
+  --color-accent: #8A6B3A;
+  --color-accent-bright: #A37F46;
+  --color-accent-light: #BA965A;
+  --color-accent-soft: rgba(138, 107, 58, 0.14);
+  --color-accent-text: #BA965A;
 
-  --color-danger: #8E1F1F;
-  --color-danger-hover: #A82828;
-  --color-danger-soft: rgba(142, 31, 31, 0.2);
-  --color-danger-text: #C95B5B;
+  --color-danger: #7F1D1D;
+  --color-danger-hover: #991B1B;
+  --color-danger-soft: rgba(127, 29, 29, 0.2);
+  --color-danger-text: #C46868;
 
-  --color-info: #0E547A;
-  --color-info-soft: rgba(14, 84, 122, 0.2);
-  --color-info-text: #6298B8;
+  --color-info: #3730A3;
+  --color-info-soft: rgba(55, 48, 163, 0.18);
+  --color-info-text: #8184B8;
 
-  --color-purple: #52308F;
-  --color-purple-soft: rgba(82, 48, 143, 0.2);
-  --color-purple-text: #947CC2;
+  --color-purple: #4338CA;
+  --color-purple-soft: rgba(67, 56, 202, 0.18);
+  --color-purple-text: #948EC2;
 
-  /* Dimmed low-glare typography (still legible & >= 4.5:1 on #040507) */
-  --color-text: #AEB6C2;
-  --color-text-secondary: #8E97A6;
-  --color-text-muted: #768091;
-  --color-text-on-primary: #C2CAD6;
-  --color-text-on-accent: #050608;
-  --color-text-on-danger: #D0C5C5;
+  /* Low-glare warm ash typography (still >= 4.5:1 on pure #000000) */
+  --color-text: #9A948A;
+  --color-text-secondary: #8C867B;
+  --color-text-muted: #827B70;
+  --color-text-on-primary: #B8C4BE;
+  --color-text-on-accent: #050507;
+  --color-text-on-danger: #C8BAB6;
 
-  --role-wolf: #B04A4A;
-  --role-god: #B87B28;
-  --role-villager: #5B89A8;
-  --role-witch: #876DB5;
-  --role-guard: #469470;
-  --role-seer: #C28C32;
-  --role-hunter: #B57042;
-  --role-idiot: #5D82B0;
+  --role-wolf: #A64B4B;
+  --role-god: #A88750;
+  --role-villager: #657C96;
+  --role-witch: #7E74A8;
+  --role-guard: #468C70;
+  --role-seer: #AD8D56;
+  --role-hunter: #A66E49;
+  --role-idiot: #6A72A6;
 
-  --focus-ring: 0 0 0 2px #040507, 0 0 0 3px #9A5A0A;
-  --bg-atmosphere: #040507;
+  --focus-ring: 0 0 0 2px #000000, 0 0 0 3px #8A6B3A;
+  --bg-atmosphere: #000000;
 
   --shadow-sm: none;
-  --shadow-md: 0 2px 10px rgba(0, 0, 0, 0.85);
-  --shadow-lg: 0 6px 20px rgba(0, 0, 0, 0.92);
+  --shadow-md: none;
+  --shadow-lg: 0 4px 18px rgba(0, 0, 0, 0.96);
   --glow-primary: none;
   --glow-accent: none;
   --glow-danger: none;
 
-  background-color: #040507;
+  background-color: #000000;
   color-scheme: dark;
 }

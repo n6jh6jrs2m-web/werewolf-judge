@@ -6,13 +6,15 @@
  * - NEVER caches /api/*, /ws, or /healthz
  */
 
-const CACHE_NAME = 'moonveil-judge-v2';
+const CACHE_NAME = 'moonveil-judge-v3';
 
 const APP_SHELL = [
   '/',
   '/manifest.webmanifest',
   '/static/icon-192.svg',
   '/static/icon-512.svg',
+  '/static/img/hero-bg.jpg',
+  '/static/img/cards/back.jpg',
   '/static/css/tokens.css',
   '/static/css/base.css',
   '/static/css/components.css',

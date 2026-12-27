@@ -82,6 +82,81 @@ const WIN_MODE_LABELS = { side: '屠边', city: '屠城' };
 const SELF_SAVE_LABELS = { first_night: '仅首夜自救', never: '不可自救', always: '全程可自救' };
 const BOMB_RULE_LABELS = { double_swallow: '双爆吞警徽', single_swallow: '单爆吞警徽' };
 
+const HERO_BG_PATH = '/static/img/hero-bg.jpg';
+
+function getCardArt(roleId) {
+  if (roleId && ROLE_META[roleId]) {
+    return `/static/img/cards/${encodeURIComponent(roleId)}.jpg`;
+  }
+  return '/static/img/cards/back.jpg';
+}
+
+const CURTAIN_META = {
+  NIGHT_START: { title: '夜幕降临', subtitle: '天黑请闭眼', tone: '' },
+  DAWN_ANNOUNCE: { title: '破晓时分', subtitle: '天亮了，请睁眼', tone: 'is-dawn' },
+  WHITE_WOLF_DRAG: { title: '白狼王自爆', subtitle: '猩红獠牙 · 强行带人', tone: 'is-danger' },
+  HUNTER_SHOOT: { title: '致命一枪', subtitle: '扳机已扣动', tone: 'is-danger' },
+};
+
+function getDisplayUi(container, state) {
+  if (!container._dispUi) {
+    container._dispUi = {
+      roomCode: null,
+      lastPhase: null,
+      curtain: null,
+      curtainTimer: null,
+      curtainSeq: 0,
+    };
+  }
+  const ui = container._dispUi;
+  if (state?.room_code && ui.roomCode !== state.room_code) {
+    ui.roomCode = state.room_code;
+    ui.lastPhase = null;
+    if (ui.curtainTimer) { clearTimeout(ui.curtainTimer); ui.curtainTimer = null; }
+    ui.curtain = null;
+  }
+  const nextPhase = state?.phase || null;
+  if (nextPhase && ui.lastPhase !== nextPhase) {
+    const prev = ui.lastPhase;
+    ui.lastPhase = nextPhase;
+    if (prev) {
+      let info = CURTAIN_META[nextPhase] || null;
+      if (nextPhase === 'GAME_OVER') {
+        const isGood = state?.winner === 'good';
+        info = {
+          title: isGood ? '黎明长存' : '暗夜降临',
+          subtitle: isGood ? '好人阵营胜利' : '狼人阵营胜利',
+          tone: isGood ? 'is-victory' : 'is-danger',
+        };
+      }
+      if (info) {
+        if (ui.curtainTimer) clearTimeout(ui.curtainTimer);
+        ui.curtainSeq += 1;
+        ui.curtain = { ...info, seq: ui.curtainSeq };
+        ui.curtainTimer = setTimeout(() => {
+          ui.curtain = null;
+          ui.curtainTimer = null;
+          const el = container?.querySelector?.('[data-disp-curtain]');
+          if (el && typeof el.remove === 'function') el.remove();
+        }, 1750);
+      }
+    }
+  }
+  return ui;
+}
+
+function renderPhaseCurtain(ui) {
+  if (!ui?.curtain) return '';
+  const c = ui.curtain;
+  const toneCls = c.tone ? ` ${esc(c.tone)}` : '';
+  return `
+    <div class="phase-curtain${toneCls}" data-disp-curtain="${c.seq}" aria-hidden="true">
+      <div class="phase-curtain-title">${esc(c.title)}</div>
+      <div class="phase-curtain-rule"></div>
+      <div class="phase-curtain-sub">${esc(c.subtitle)}</div>
+    </div>`;
+}
+
 function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, (ch) => ({
     '&': '&amp;',
@@ -174,6 +249,8 @@ function renderAudioControlBar(ctx) {
   const lastText = audioState.lastText || '';
   const wakeActive = Boolean(ctx?.wakeLockActive);
   const canTestVoice = typeof ctx?.testVoice === 'function';
+  const personas = Array.isArray(ctx?.ttsPersonas) ? ctx.ttsPersonas : [];
+  const selectedVoice = ctx?.selectedVoice || audioState.voice || personas[0]?.id || '';
 
   if (!unlocked) {
     return `
@@ -198,39 +275,50 @@ function renderAudioControlBar(ctx) {
   }
 
   return `
-    <section class="card card-compact row-wrap" style="justify-content:space-between;gap:var(--space-3);">
-      <div class="row-wrap" style="gap:var(--space-2);">
-        <button type="button" class="btn btn-sm ${enabled ? 'btn-primary' : 'btn-outline'}" data-disp-action="toggle-audio">
-          ${icon(enabled ? 'volume' : 'volume_off', 'icon-sm')} ${enabled ? '语音开启' : '已静音'}
-        </button>
-        ${canTestVoice ? `
-          <button type="button" class="btn btn-sm btn-outline" data-disp-action="test-voice">
-            ${icon('sparkles', 'icon-sm')} 测试播报
-          </button>` : ''}
-        <button type="button" class="btn btn-sm btn-outline" data-disp-action="replay-voice" ${lastText ? '' : 'disabled'}>
-          ${icon('refresh', 'icon-sm')} 重播
-        </button>
-        ${ttsAvailable ? `
-          <button type="button" class="btn btn-sm ${serverTts ? 'btn-gold' : 'btn-outline'}" data-disp-action="toggle-server-tts" title="切换 macOS 服务端语音或浏览器语音">
-            ${serverTts ? 'macOS 语音' : '浏览器语音'}
-          </button>` : `<span class="badge">浏览器语音</span>`}
-        <span class="badge ${wakeActive ? 'badge-primary' : ''}">
-          ${icon(wakeActive ? 'sun' : 'alert', 'icon-xs')} ${wakeActive ? '屏幕常亮' : '建议开启防熄屏'}
-        </span>
+    <section class="card card-compact stack-sm voice-studio" style="gap:var(--space-2);">
+      <div class="row-wrap" style="justify-content:space-between;gap:var(--space-3);">
+        <div class="row-wrap" style="gap:var(--space-2);">
+          <button type="button" class="btn btn-sm ${enabled ? 'btn-primary' : 'btn-outline'}" data-disp-action="toggle-audio">
+            ${icon(enabled ? 'volume' : 'volume_off', 'icon-sm')} ${enabled ? '语音开启' : '已静音'}
+          </button>
+          ${canTestVoice ? `
+            <button type="button" class="btn btn-sm btn-outline" data-disp-action="test-voice">
+              ${icon('sparkles', 'icon-sm')} 测试播报
+            </button>` : ''}
+          <button type="button" class="btn btn-sm btn-outline" data-disp-action="replay-voice" ${lastText ? '' : 'disabled'}>
+            ${icon('refresh', 'icon-sm')} 重播
+          </button>
+          ${ttsAvailable ? `
+            <button type="button" class="btn btn-sm ${serverTts ? 'btn-gold' : 'btn-outline'}" data-disp-action="toggle-server-tts" title="切换服务端神经语音或浏览器语音">
+              ${serverTts ? '神经语音' : '浏览器语音'}
+            </button>` : `<span class="badge">浏览器语音</span>`}
+          <span class="badge ${wakeActive ? 'badge-primary' : ''}">
+            ${icon(wakeActive ? 'sun' : 'alert', 'icon-xs')} ${wakeActive ? '屏幕常亮' : '建议开启防熄屏'}
+          </span>
+        </div>
+
+        <div class="row" style="min-width:160px;gap:var(--space-2);">
+          <small class="text-muted shrink-0">音量</small>
+          <input type="range" min="0" max="1" step="0.05" value="${volume.toFixed(2)}" aria-label="法官音量" data-disp-volume style="width:110px;">
+        </div>
+
+        <div class="row-wrap" style="gap:6px;">
+          <small class="text-muted">环境音：</small>
+          ${AMBIENT_OPTIONS.map((opt) => `
+            <button type="button" class="btn btn-sm ${ambient === opt.id ? 'btn-gold' : 'btn-ghost'}" style="min-height:36px;padding:0 10px;" data-disp-action="set-ambient" data-ambient="${opt.id}">
+              ${esc(opt.label)}
+            </button>`).join('')}
+        </div>
       </div>
 
-      <div class="row" style="min-width:160px;gap:var(--space-2);">
-        <small class="text-muted shrink-0">音量</small>
-        <input type="range" min="0" max="1" step="0.05" value="${volume.toFixed(2)}" aria-label="法官音量" data-disp-volume style="width:110px;">
-      </div>
-
-      <div class="row-wrap" style="gap:6px;">
-        <small class="text-muted">环境音：</small>
-        ${AMBIENT_OPTIONS.map((opt) => `
-          <button type="button" class="btn btn-sm ${ambient === opt.id ? 'btn-gold' : 'btn-ghost'}" style="min-height:36px;padding:0 10px;" data-disp-action="set-ambient" data-ambient="${opt.id}">
-            ${esc(opt.label)}
-          </button>`).join('')}
-      </div>
+      ${personas.length > 0 ? `
+        <div class="row-wrap" style="gap:6px;padding-top:4px;border-top:1px solid var(--color-border);">
+          <small class="text-muted shrink-0">法官音色：</small>
+          ${personas.map((p) => `
+            <button type="button" class="btn btn-sm ${selectedVoice === p.id ? 'btn-gold' : 'btn-outline'}" style="min-height:32px;padding:0 10px;font-size:var(--text-xs);" data-disp-action="select-voice" data-voice="${esc(p.id)}" title="${esc(p.style || '')}">
+              ${esc(p.label || p.id)}
+            </button>`).join('')}
+        </div>` : ''}
     </section>`;
 }
 
@@ -311,6 +399,7 @@ function renderSeatRing(state) {
 
     const classes = ['seat-node'];
     let statusHtml = '';
+    let artBadgeHtml = '';
 
     if (p) {
       if (!p.alive) classes.push('is-dead');
@@ -320,6 +409,11 @@ function renderSeatRing(state) {
       if (p.idiot_flipped) classes.push('is-flipped-idiot');
       if (p.is_bot) classes.push('is-bot');
       if (!p.is_bot && !p.connected) classes.push('is-disconnected');
+
+      const publicArtRole = (isGameOver && p.role) ? p.role : (p.revealed_role || null);
+      if (publicArtRole) {
+        artBadgeHtml = `<img class="seat-art-badge" src="${esc(getCardArt(publicArtRole))}" alt="${esc(formatRoleName(publicArtRole))}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:50%;opacity:0.42;pointer-events:none;">`;
+      }
 
       if (isGameOver && p.role) {
         statusHtml = `<span class="seat-node-status" style="color:${p.team === 'wolf' ? 'var(--color-danger-text)' : 'var(--color-primary-text)'};">${esc(formatRoleName(p.role))}</span>`;
@@ -340,9 +434,10 @@ function renderSeatRing(state) {
 
     nodes.push(`
       <div class="${classes.join(' ')}" style="--x:${x.toFixed(2)}%;--y:${y.toFixed(2)}%;${compactSize}">
+        ${artBadgeHtml}
         ${p?.is_sheriff ? `<div class="seat-node-sheriff" title="警长">${icon('sheriff', 'icon-xs')}</div>` : ''}
-        <span class="seat-node-num"${!p ? ' style="opacity:0.35;"' : ''}>${seat}</span>
-        <span class="seat-node-name">${p ? esc(p.name) : '空位'}</span>
+        <span class="seat-node-num" style="position:relative;z-index:2;${!p ? 'opacity:0.35;' : ''}">${seat}</span>
+        <span class="seat-node-name" style="position:relative;z-index:2;">${p ? esc(p.name) : '空位'}</span>
         ${statusHtml}
       </div>`);
   }
@@ -568,19 +663,24 @@ function renderGameOverPanel(state) {
         <div class="display-stage-main">
           ${renderSeatRing(state)}
           <section class="card stack-sm">
-            <div class="card-title">${icon('users', 'icon-sm')} <span>全员身份揭晓</span></div>
-            <div class="grid-3">
+            <div class="card-title">${icon('users', 'icon-sm')} <span style="font-family:var(--font-display);">全员身份揭晓 · 命运塔罗</span></div>
+            <div class="replay-card-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:var(--space-2);">
               ${players.map((p) => {
-                const meta = ROLE_META[p.role] || {};
                 const isWolf = p.team === 'wolf';
+                const art = getCardArt(p.role);
                 return `
-                  <div class="card-muted stack-sm" style="gap:4px;border-color:${isWolf ? 'rgba(220,38,38,0.35)' : 'rgba(21,128,61,0.35)'};">
-                    <div class="row-between">
-                      <span class="mono" style="font-weight:800;">${p.seat}号</span>
-                      <span class="badge ${meta.teamBadge || (isWolf ? 'badge-danger' : 'badge-primary')}">${esc(formatRoleName(p.role))}</span>
+                  <div class="card-muted" style="padding:0;overflow:hidden;position:relative;aspect-ratio:2/3;border-color:${isWolf ? 'rgba(239,68,68,0.48)' : 'rgba(212,175,110,0.38)'};${p.alive ? '' : 'filter:saturate(0.45);'}">
+                    <img src="${esc(art)}" alt="${esc(formatRoleName(p.role))}" loading="lazy" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;">
+                    <div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(8,9,13,0.62) 0%,transparent 35%,rgba(8,9,13,0.78) 68%,rgba(8,9,13,0.96) 100%);"></div>
+                    <div class="row-between" style="position:relative;z-index:2;padding:6px 8px;">
+                      <span class="mono" style="font-weight:800;font-size:var(--text-xs);text-shadow:0 1px 4px #000;">${p.seat}号</span>
+                      ${p.alive ? `<span class="badge badge-primary" style="font-size:10px;padding:1px 6px;">存活</span>` : `<span class="badge badge-danger" style="font-size:10px;padding:1px 6px;">出局</span>`}
                     </div>
-                    <div class="truncate" style="font-size:var(--text-sm);">${esc(p.name)}</div>
-                    <small>${p.alive ? '存活至终局' : `${p.death_day != null ? `第${p.death_day}天 · ` : ''}${formatDeathCause(p.death_cause)}`}</small>
+                    <div class="stack-sm" style="position:absolute;left:0;right:0;bottom:0;z-index:2;padding:8px;gap:2px;">
+                      <span style="font-family:var(--font-display);font-weight:700;font-size:var(--text-base);color:${isWolf ? 'var(--color-danger-text)' : 'var(--color-accent-text)'};">${esc(formatRoleName(p.role))}</span>
+                      <span class="truncate" style="font-size:var(--text-xs);color:#F4EFE6;">${esc(p.name)}</span>
+                      <small style="font-size:10px;color:#A39D93;">${p.alive ? '存活至终局' : `${p.death_day != null ? `第${p.death_day}天 · ` : ''}${formatDeathCause(p.death_cause)}`}</small>
+                    </div>
                   </div>`;
               }).join('')}
             </div>
@@ -635,6 +735,12 @@ function bindEvents(container) {
       case 'test-voice':
         ctx.unlockAudio?.();
         if (typeof ctx.testVoice === 'function') ctx.testVoice();
+        break;
+      case 'select-voice':
+        ctx.unlockAudio?.();
+        if (typeof ctx.setSelectedVoice === 'function') ctx.setSelectedVoice(btn.dataset.voice || '');
+        else ctx.audio?.setVoice?.(btn.dataset.voice || '');
+        renderDisplayView(container, ctx);
         break;
       case 'toggle-server-tts':
         ctx.unlockAudio?.();
@@ -702,10 +808,13 @@ export function renderDisplayView(container, ctx) {
   const isLobby = phase === 'LOBBY';
   const isGameOver = phase === 'GAME_OVER';
   const isNight = NIGHT_PHASES.has(phase);
+  const ui = getDisplayUi(container, state);
 
   container.innerHTML = `
-    <div class="app-shell" data-disp-root="true">
-      <header class="topbar">
+    <div class="app-shell" data-disp-root="true" style="position:relative;">
+      <div aria-hidden="true" style="position:fixed;inset:0;z-index:0;pointer-events:none;background:url('${esc(HERO_BG_PATH)}') center/cover no-repeat;opacity:${isNight ? '0.12' : '0.24'};filter:saturate(0.85);"></div>
+      <div aria-hidden="true" style="position:fixed;inset:0;z-index:0;pointer-events:none;background:radial-gradient(ellipse at center,rgba(8,9,13,0.45) 0%,rgba(8,9,13,0.92) 85%);"></div>
+      <header class="topbar" style="position:relative;z-index:var(--z-topbar);">
         <div class="topbar-brand">
           <span class="conn-dot${dotClass}"></span>
           <span class="topbar-title">月帷法官 · 公放大屏</span>
@@ -720,7 +829,7 @@ export function renderDisplayView(container, ctx) {
         </div>
       </header>
 
-      <main class="app-main app-main--wide" style="gap:var(--space-4);">
+      <main class="app-main app-main--wide" style="position:relative;z-index:1;gap:var(--space-4);">
         ${renderAudioControlBar(ctx)}
         ${isGameOver ? renderGameOverPanel(state) : `
           <div class="display-stage${isLobby ? ' display-stage--with-qr' : ''}">
@@ -732,5 +841,6 @@ export function renderDisplayView(container, ctx) {
             ${renderPublicSidePanel(state)}
           </div>`}
       </main>
+      ${renderPhaseCurtain(ui)}
     </div>`;
 }
